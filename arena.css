@@ -1,0 +1,31 @@
+/* PAPER CUT Arena — Pi panel styles (game styles stay in index.html). */
+body { overflow-y: auto !important; justify-content: flex-start !important; }
+#wrap { margin: 0 auto; }
+#pi-arena-panel {
+  width: min(960px, 98vw); margin: 14px auto 28px; padding: 14px 16px;
+  background: #f5efe0; color: #3a2a18; border: 2px solid #8a6d3b;
+  border-radius: 8px; font-size: 15px; line-height: 1.45;
+}
+#pi-arena-panel h2 { margin: 0 0 4px; font-size: 20px; }
+#pi-arena-panel h3 { margin: 16px 0 6px; font-size: 16px; }
+#pi-arena-panel .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+#pi-arena-panel button {
+  padding: 9px 14px; font: inherit; font-size: 14px; cursor: pointer;
+  background: #fff8e6; color: #3a2a18; border: 2px solid #8a6d3b; border-radius: 6px;
+}
+#pi-arena-panel button:hover:not(:disabled) { background: #ffe9a8; }
+#pi-arena-panel button:disabled { opacity: .45; cursor: default; }
+#pi-arena-panel .status { opacity: .85; }
+#pi-arena-panel .note { font-size: 13px; opacity: .8; }
+#pi-arena-panel ol { margin: 6px 0; padding-left: 22px; }
+#pi-arena-panel .shop { display: flex; flex-wrap: wrap; gap: 10px; }
+#pi-arena-panel .skin {
+  flex: 1 1 200px; border: 2px solid #8a6d3b; border-radius: 8px;
+  padding: 10px 12px; background: #fffdf4;
+}
+#pi-arena-panel .skin .price { font-weight: bold; }
+#pi-arena-panel a { color: #7b241c; }
+/* Cosmetic skin effects: visual only, zero gameplay effect. */
+body.skin-golden-crane canvas { border-color: #d4a017; box-shadow: 0 0 26px rgba(212,160,23,.75); filter: sepia(.35) saturate(1.25); }
+body.skin-shadow-ink canvas { border-color: #1a1a22; box-shadow: 0 0 26px rgba(10,10,20,.85); filter: grayscale(.55) contrast(1.12) brightness(.92); }
+body.skin-phoenix-aura canvas { border-color: #c0392b; box-shadow: 0 0 32px rgba(230,90,20,.85); filter: saturate(1.45) hue-rotate(-8deg); }

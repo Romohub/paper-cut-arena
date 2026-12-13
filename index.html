@@ -1,0 +1,2194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PAPER CUT Arena — Origami Duel on Pi</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: #241b12; color: #f3e9d2;
+    font-family: Georgia, 'Times New Roman', serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-height: 100vh; padding: 8px; overflow: hidden; }
+  #wrap { width: min(960px, 98vw, calc((100vh - 132px) * 1.7778)); }
+  canvas { display: block; width: 100%; height: auto; background: #e8d5a8;
+    border: 3px solid #8a6d3b; border-radius: 6px; }
+  #moves { display: flex; gap: 6px; margin-top: 8px; }
+  #moves button { flex: 1; padding: 9px 4px; font: inherit; font-size: 14px; line-height: 1.25;
+    cursor: pointer; background: #f5efe0; color: #3a2a18;
+    border: 2px solid #8a6d3b; border-radius: 6px; }
+  #moves button small { display: block; font-size: 11px; opacity: .75; }
+  #moves button:hover:not(:disabled) { background: #fff8e6; }
+  #moves button:disabled { opacity: .4; cursor: default; }
+  #moves button.counterHint { border-color: #c0392b; background:#ffe9a8; animation: hintPulse .7s ease-in-out infinite alternate; }
+  @keyframes hintPulse { from { box-shadow: 0 0 0 2px rgba(192,57,43,.35); transform: scale(1); }
+    to { box-shadow: 0 0 0 6px rgba(192,57,43,.65); transform: scale(1.045); } }
+  button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  @media (max-width: 640px) {
+    body { justify-content: flex-start; padding: 4px; }
+    #wrap { width: 98vw; }
+    #moves { flex-wrap: wrap; }
+    #moves button { flex: 1 1 30%; min-height: 52px; font-size: 13px; padding: 8px 2px; }
+    #moves button small { font-size: 10px; }
+    #actionBtn { min-height: 48px; font-size: 15px; }
+    #soundBtn, #pauseBtn, #shareBtn { min-height: 48px; padding: 8px 10px; }
+    #hint { font-size: 11px; }
+  }
+  #bar { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  #actionBtn { flex: 1; padding: 9px 16px; font: inherit; font-size: 16px; font-weight: bold;
+    cursor: pointer; background: #c0392b; color: #fff; border: 2px solid #7b241c; border-radius: 6px; }
+  #actionBtn:disabled { opacity: .35; cursor: default; }
+  #soundBtn, #pauseBtn, #shareBtn { padding: 9px 14px; font: inherit; font-size: 13px; cursor: pointer;
+    background: #f5efe0; color: #3a2a18; border: 2px solid #8a6d3b; border-radius: 6px; }
+  #hint { margin-top: 6px; font-size: 12.5px; opacity: .8; text-align: center; }
+  #stanceBar { display: none; gap: 6px; margin-top: 8px; }
+  #stanceBar button { flex: 1; padding: 10px 4px; font: inherit; font-size: 14px; cursor: pointer;
+    background: #f5efe0; color: #3a2a18; border: 2px solid #8a6d3b; border-radius: 6px; }
+  #stanceBar button small { display: block; font-size: 11px; opacity: .75; }
+  #stanceBar button.sel { background: #ffe9a8; border-color: #c0392b; box-shadow: 0 0 0 2px rgba(192,57,43,.4); }
+  @media (orientation: portrait) and (max-width: 700px) {
+    body { justify-content: flex-start; padding: 2px; overflow-y: auto; }
+    #wrap { width: 100vw; }
+    canvas { border-width: 2px; border-radius: 0; }
+    #moves { flex-wrap: wrap; gap: 8px; margin-top: 10px; padding: 0 4px; }
+    #moves button { flex: 1 1 30%; min-height: 68px; font-size: 16px; font-weight: bold; padding: 10px 2px; }
+    #moves button small { font-size: 12px; }
+    #bar { padding: 0 4px; } #actionBtn { min-height: 58px; font-size: 18px; }
+    #soundBtn, #pauseBtn, #shareBtn { min-height: 58px; font-size: 15px; padding: 10px 12px; }
+    #stanceBar { padding: 0 4px; } #stanceBar button { min-height: 62px; font-size: 16px; }
+    #stanceBar button small { font-size: 12px; }
+    #hint { font-size: 13px; padding: 0 6px; }
+  }
+</style>
+<link rel="stylesheet" href="arena.css">
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="540"></canvas>
+  <div id="moves">
+    <button id="btn1" type="button">1 · Crane Peck<small>strike 5 · charged 11</small></button>
+    <button id="btn2" type="button">2 · Scissor Cut<small>pierce 3 · breaks charge</small></button>
+    <button id="btn3" type="button">3 · Paper Shield<small>block 7 · reflect vs strike</small></button>
+    <button id="btn4" type="button">4 · Power Fold<small>charge next strike</small></button>
+    <button id="btn5" type="button">5 · Refold<small>heal 6 · 2 per duel</small></button>
+  </div>
+  <div id="bar">
+    <button id="actionBtn" type="button">Enter the Tournament</button>
+    <button id="pauseBtn" type="button">Pause (P)</button>
+    <button id="soundBtn" type="button">Sound: ON</button>
+    <button id="shareBtn" type="button">Copy Score</button>
+  </div>
+  <div id="stanceBar">
+    <button id="stance0" type="button">Aggressive<small>+1 tear · take +1</small></button>
+    <button id="stance1" type="button">Balanced<small>classic duel</small></button>
+    <button id="stance2" type="button">Defensive<small>shield 10 · reflect +2</small></button>
+  </div>
+  <div id="hint">Counter FAST = PERFECT · F finisher · D daily · T tear title · Charm 1/2/3 between duels · H how to · P pause · M mute</div>
+</div>
+<script>
+'use strict';
+
+/* ================================================================
+   PAPER CUT: Origami Duel — full game (built Dec 12, 2026)
+   Turn-based origami tournament. Read the rival's telegraph,
+   answer with the counter, tear the paper body apart.
+   Single file, zero external requests; all sound synthesized.
+   States: title -> howto -> ladder -> duel -> between ->
+           champion / gameover, pause overlay anywhere in duel.
+   ================================================================ */
+
+var canvas = document.getElementById('game');
+var ctx = canvas.getContext('2d');
+var moveBtns = [1,2,3,4,5].map(function (i) { return document.getElementById('btn' + i); });
+var actionBtn = document.getElementById('actionBtn');
+var soundBtn = document.getElementById('soundBtn');
+var pauseBtn = document.getElementById('pauseBtn');
+var shareBtn = document.getElementById('shareBtn');
+
+var W = 960, H = 540, GY = 400; /* GY = ground line (lower in portrait) */
+var MOVES = ['peck', 'cut', 'shield', 'fold', 'refold'];
+var MOVE_LABEL = { peck: 'Peck', cut: 'Scissor Cut', shield: 'Shield', fold: 'Power Fold', refold: 'Refold' };
+/* The counter answer to each telegraphed intent. */
+var COUNTER = { peck: 'shield', cut: 'peck', shield: 'fold', fold: 'cut', refold: 'peck' };
+
+var OPPONENTS = [
+  { name: 'PIP', title: 'the Pond Frog', species: 'frog', hp: 26, dmg: 0.8, shield: 7,
+    weights: { peck: 46, cut: 14, shield: 16, fold: 16, refold: 8 },
+    adapt: 0, feint: 0, refolds: 1,
+    taunts: ['Ribbit! Too slow, crane!', 'My pond, my rules!', 'You call that a counter?','Even my tadpoles counter faster!'],
+    intro: 'A cheerful frog. Its telegraphs never lie — learn the counters here.' },
+  { name: 'SNIP', title: 'the Paper Crab', species: 'crab', hp: 38, dmg: 1.05, shield: 7,
+    weights: { peck: 34, cut: 22, shield: 26, fold: 10, refold: 8 },
+    adapt: 0.15, feint: 0, refolds: 1,
+    taunts: ['My shell laughs at you!', 'Snip snip — there goes your wing!', 'Armor beats paper, crane!','Come back with scissors, little bird.'],
+    intro: 'Armored in folded shell. Scissor Cut pierces its shield.' },
+  { name: 'VEX', title: 'the Origami Fox', species: 'fox', hp: 44, dmg: 1.15, shield: 8,
+    weights: { peck: 36, cut: 20, shield: 14, fold: 18, refold: 12 },
+    adapt: 0.35, feint: 0.15, refolds: 2,
+    taunts: ['Was that my real move? Hee!', 'You fold so predictably…', 'The fox always knows.','Your habits smell like fear.'],
+    intro: 'A trickster. Sometimes its telegraph is a feint — watch closely.' },
+  { name: 'EMBER', title: 'the Paper Dragon', species: 'dragon', hp: 52, dmg: 1.3, shield: 8,
+    weights: { peck: 38, cut: 16, shield: 12, fold: 24, refold: 10 },
+    adapt: 0.5, feint: 0.22, refolds: 2,
+    taunts: ['Burn, little crane!', 'My fold is a furnace!', 'Ashes make fine paper.','I will fold your ashes into a warning.'],
+    intro: 'It folds itself into a weapon. Interrupt its Power Fold with Cut.' },
+  { name: 'MASTER KAMI', title: 'the Grand Folder', species: 'master', hp: 62, dmg: 1.45, shield: 9,
+    weights: { peck: 36, cut: 20, shield: 16, fold: 18, refold: 10 },
+    adapt: 0.65, feint: 0.3, refolds: 2,
+    taunts: ['I folded you before you arrived.', 'Every habit is a crease I can read.', 'Bow, little crane.','A thousand folds, and you are the last.'],
+    intro: 'The crane who folded the tournament itself. It reads your habits.' }
+];
+var WEAKNESS = { frog:'cut', crab:'fold', fox:'peck', dragon:'shield', master:'refold' };
+var KO_LINES = { frog:'POND SPLASH KO!', crab:'SHELL CRACK KO!', fox:'TAIL-TORN KO!', dragon:'EMBER BURST KO!', master:'GRAND UNFOLD KO!' };
+var CHARMS = {
+  feather:{label:'Crane Feather', desc:'+4 heal between duels, +1 Refold heal'},
+  ink:{label:'Ink Stone', desc:'counters tear +1'},
+  silk:{label:'Silk Thread', desc:'counter window +20%, shield +2'}
+};
+var ARENAS = [
+  { name: 'Pond of First Folds', sky: ['#cfe8d8', '#e8f0c8', '#d9e6a8'], ground: '#b7cf8e', sun: 'rgba(255,214,120,0.85)', prop: 'pond' },
+  { name: 'Shell Beach', sky: ['#ffe3c2', '#f7d9a8', '#eec98f'], ground: '#ecd3a0', sun: 'rgba(255,170,90,0.85)', prop: 'beach' },
+  { name: 'Foxfire Forest', sky: ['#d8c8e8', '#e8d5e0', '#d9b8c8'], ground: '#b89bb0', sun: 'rgba(247,241,222,0.9)', prop: 'forest' },
+  { name: 'Ember Caldera', sky: ['#f7c8a8', '#f0a878', '#d97b4f'], ground: '#a85f3d', sun: 'rgba(255,90,40,0.9)', prop: 'volcano' },
+  { name: 'Temple of the Grand Folder', sky: ['#f2dfae', '#e8d5a8', '#dcc491'], ground: '#d9c184', sun: 'rgba(192,57,43,0.75)', prop: 'temple' }
+];
+var STANCES = {
+  aggressive: { label: 'Aggressive', dmg: 1, taken: 1, shield: 7, reflect: 0, color: '#c0392b' },
+  balanced:   { label: 'Balanced',   dmg: 0, taken: 0, shield: 7, reflect: 0, color: '#d9a441' },
+  defensive:  { label: 'Defensive',  dmg: 0, taken: 0, shield: 10, reflect: 2, color: '#3d7bd9' }
+};
+var PLAYER_MAX_HP = 32;
+var HEAL_BETWEEN = 10;
+
+/* ---------- DPR-aware canvas, resize-safe ---------- */
+var PORTRAIT = false;
+function detectPortrait() {
+  PORTRAIT = (typeof window !== 'undefined' && window.innerWidth && window.innerHeight &&
+    window.innerWidth < window.innerHeight && window.innerWidth < 700);
+  return PORTRAIT;
+}
+/* Portrait phones: boost small in-canvas text so it stays readable
+   when the 960-wide stage is scaled down to ~390 CSS px. */
+function F(size, weight, style) {
+  var s2 = size;
+  if (PORTRAIT) s2 = Math.round(size * (size < 20 ? 1.8 : (size < 30 ? 1.4 : 1.15)));
+  return ((style ? style + ' ' : '') + (weight ? weight + ' ' : '') + s2 + 'px Georgia, serif');
+}
+function fitCanvas() {
+  detectPortrait();
+  H = PORTRAIT ? 1200 : 540;   /* tall stage on portrait phones */
+  GY = PORTRAIT ? 880 : 400;
+  var dpr = (window.devicePixelRatio || 1);
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', fitCanvas);
+fitCanvas();
+
+/* ================================================================
+   CORE RULES — pure duel logic, shared by the UI and the QA
+   balance simulation. A duel is a plain object; resolveRound
+   mutates it and returns the event list the UI animates.
+   ================================================================ */
+function newDuel(tier, playerHP, opts) {
+  opts = opts || {};
+  var base = OPPONENTS[tier];
+  var opp = base;
+  if (opts.ngPlus) { /* New Game+: tougher ladder, never mutate the roster */
+    opp = {}; for (var k in base) opp[k] = base[k];
+    opp.hp = Math.round(base.hp * 1.25);
+    opp.dmg = base.dmg * 1.15;
+    opp.feint = Math.min(0.45, base.feint + 0.05);
+    opp.shield = (base.shield || 7) + 1;
+  }
+  return {
+    tier: tier, opp: opp, stance: opts.stance || 'balanced',
+    ngPlus: !!opts.ngPlus, qteCap: opts.qteCap || 3, charm: opts.charm || null, mastery: opts.mastery || {},
+    weather:'calm', transformedP:false, transformedR:false, weaknessFound:false, crowd:0, finisher:null, parries:0,
+    scarsP: [], scarsR: [], adaptedTo: null,
+    php: playerHP, pmax: PLAYER_MAX_HP, pshield: 0, pcharge: false, prefolds: 2,
+    rhp: opp.hp, rmax: opp.hp, rshield: 0, rcharge: false, rrefolds: opp.refolds,
+    turn: 1, combo: 0, bestCombo: 0, counters: 0, tearsDealt: 0, tearsTaken: 0,
+    perfects: 0, fastCounters: 0, timeouts: 0, qteBonusTotal: 0, pchargeBonus: 0,
+    intent: null, intentShown: null, feint: false,
+    history: [], rivalLast: [], over: null
+  };
+}
+
+function spread(rng) { return Math.floor(rng() * 3) - 1; } // -1, 0, +1
+
+/* Rival picks its real move, then what the telegraph shows. */
+function chooseIntent(d, rng) {
+  var opp = d.opp, move = null;
+  d.weather = (d.turn % 3 === 0) ? 'gust' : 'calm';
+  d.adaptedTo = null;
+  /* Adaptation: counter the player's most frequent recent move. */
+  if (opp.adapt > 0 && d.history.length >= 3 && rng() < opp.adapt) {
+    var counts = {}, i, m;
+    for (i = Math.max(0, d.history.length - 6); i < d.history.length; i++) {
+      m = d.history[i]; counts[m] = (counts[m] || 0) + 1;
+    }
+    var fav = null, best = 0;
+    for (m in counts) if (counts[m] > best) { best = counts[m]; fav = m; }
+    if (fav) { move = COUNTER[fav]; d.adaptedTo = fav; }
+  }
+  if (!move) {
+    var w = {}, total = 0, k;
+    for (k in opp.weights) { w[k] = opp.weights[k]; total += w[k]; }
+    if (d.rcharge) { w.fold = 0; w.peck += 30; total += 30; }
+    if (d.rhp >= d.rmax - 4 || d.rrefolds <= 0) { total -= w.refold; w.refold = 0; }
+    if (d.rshield >= 7) { total -= w.shield; w.shield = 0; }
+    if (d.rivalLast.length >= 2 && d.rivalLast[d.rivalLast.length - 1] === 'shield' &&
+        d.rivalLast[d.rivalLast.length - 2] === 'shield') { total -= w.shield; w.shield = 0; }
+    if (d.pcharge) { w.shield += 14; w.cut += 10; total += 24; } // respect the charge
+    if (d.php <= 8) { w.peck += 18; w.cut += 8; total += 26; }   // go for the finish
+    var roll = rng() * total;
+    move = 'peck';
+    for (k in w) { roll -= w[k]; if (roll <= 0) { move = k; break; } }
+  }
+  /* Sanity: never waste a refold at full HP, never double-charge. */
+  if (move === 'refold' && (d.rhp >= d.rmax - 2 || d.rrefolds <= 0)) move = 'peck';
+  if (move === 'fold' && d.rcharge) move = 'peck';
+  d.intent = move;
+  d.feint = false;
+  d.intentShown = move;
+  if (opp.feint > 0 && rng() < opp.feint) {
+    var others = MOVES.filter(function (x) { return x !== move; });
+    d.intentShown = others[Math.floor(rng() * others.length)];
+    d.feint = true;
+  }
+  return d.intentShown;
+}
+
+/* Apply raw damage to a side; shield absorbs (pierce ignores it).
+   Returns {dealt, blocked}. */
+function applyHit(d, target, raw, pierce) {
+  var shield = target === 'player' ? d.pshield : d.rshield;
+  var blocked = pierce ? 0 : Math.min(shield, raw);
+  var dealt = Math.max(0, raw - blocked);
+  if (target === 'player') {
+    if (!pierce) d.pshield = Math.max(0, d.pshield - raw);
+    d.php = Math.max(0, d.php - dealt);
+    d.tearsTaken += dealt;
+  } else {
+    if (!pierce) d.rshield = Math.max(0, d.rshield - raw);
+    d.rhp = Math.max(0, d.rhp - dealt);
+    d.tearsDealt += dealt;
+  }
+  return { dealt: dealt, blocked: blocked };
+}
+
+function checkTransform(d, ev) {
+  if (!d.transformedP && d.php > 0 && d.php <= 10) { d.transformedP = true;
+    ev.push({actor:'transform', side:'player', move:'phoenix', dealt:0}); }
+  if (!d.transformedR && d.rhp > 0 && d.rhp <= Math.ceil(d.rmax * 0.3)) { d.transformedR = true; d.rshield += 4;
+    ev.push({actor:'transform', side:'rival', move:'secondfold', dealt:0}); }
+}
+/* One full round: player move, then the rival's telegraphed move.
+   rng is injected so the QA simulation is reproducible. */
+function resolveRound(d, pm, rng, opts) {
+  opts = opts || {};
+  var ev = [];
+  var intent = d.intent;
+  var timedOut = !!opts.timedOut;
+  /* Speed tier from the counter-window timer: how much time was left. */
+  var speedFrac = (typeof opts.speedFrac === 'number') ? opts.speedFrac : -1;
+  var speedTier = 'normal';
+  if (!timedOut && speedFrac >= 0.66) speedTier = 'perfect';
+  else if (!timedOut && speedFrac >= 0.33) speedTier = 'fast';
+  var rawCounter = (COUNTER[intent] === pm) || (intent === 'refold' && pm === 'cut');
+  /* Timeout: the move still resolves, but as a NORMAL (non-counter) play. */
+  var isCounter = rawCounter && !timedOut;
+  if (timedOut) { d.timeouts++; d.combo = 0; }
+  var speedBonus = 0;
+  if (isCounter) {
+    d.combo++; d.counters++;
+    if (speedTier === 'perfect') { d.perfects++; d.combo++; speedBonus = 1; }
+    else if (speedTier === 'fast') { d.fastCounters++; speedBonus = 1; }
+    if (d.combo > d.bestCombo) d.bestCombo = d.combo;
+  }
+  checkTransform(d, ev); /* low-HP forms awaken at round start */
+  var qteBonus = Math.max(0, Math.min(d.qteCap || 3, opts.qteBonus || 0));
+  var stance = STANCES[d.stance] || STANCES.balanced;
+  if (pm === 'fold') d.qteBonusTotal += qteBonus;
+  var frenzy = d.combo >= 3 ? 2 : 0;
+  var masteryLv = Math.min(2, Math.floor(((d.mastery||{})[pm]||0) / 10));
+  var charmBonus = (isCounter && d.charm === 'ink') ? 1 : 0;
+  var weatherBonus = (d.weather === 'gust' && pm === 'cut') ? 1 : 0;
+  var weakBonus = 0;
+  if (pm === WEAKNESS[d.opp.species] && (pm==='peck'||pm==='cut'||pm==='fold')) weakBonus = d.weaknessFound ? 1 : 2;
+  var finisher = (isCounter && opts.finisher) ? opts.finisher : null;
+  d.crowd = Math.max(0, Math.min(100, (d.crowd||0) + (isCounter ? (speedTier==='perfect'?18:12) : -4)));
+  d.history.push(pm);
+
+  /* --- player acts --- */
+  var pEv = { actor: 'player', move: pm, dealt: 0, blocked: 0, healed: 0, counter: isCounter, feint: d.feint,
+    speedTier: isCounter ? speedTier : 'normal', speedBonus: speedBonus, timedOut: timedOut, qteBonus: qteBonus };
+  if (pm === 'peck') {
+    var raw = d.pcharge ? 11 + d.pchargeBonus : 5 + spread(rng);
+    var charged = d.pcharge; d.pcharge = false; d.pchargeBonus = 0;
+    raw += speedBonus + stance.dmg + masteryLv + charmBonus + weakBonus + (d.transformedP ? 2 : 0);
+    if (intent === 'refold') raw += 3;                    // punish the heal
+    raw += frenzy;
+    var r1 = applyHit(d, 'rival', raw, charged ? 'half' : false);
+    if (charged && r1.blocked > 0) { /* charged peck smashes half the shield value back through */
+      var extra = Math.min(d.rhp, Math.floor(r1.blocked / 2));
+      d.rhp -= extra; d.tearsDealt += extra; r1.dealt += extra; r1.blocked -= extra;
+    }
+    pEv.dealt = r1.dealt; pEv.blocked = r1.blocked; pEv.charged = charged;
+  } else if (pm === 'cut') {
+    var rawC = (d.pcharge ? 6 + d.pchargeBonus : 3 + spread(rng)) + frenzy + speedBonus + stance.dmg + masteryLv + charmBonus + weatherBonus + weakBonus;
+    if (intent === 'fold') rawC += 3;                     // interrupt bonus
+    if (intent === 'refold') rawC += 3;
+    d.pcharge = false; d.pchargeBonus = 0;
+    var brokeCharge = d.rcharge; d.rcharge = false;       // cut breaks any charge
+    var r2 = applyHit(d, 'rival', rawC, true);            // pierces shield
+    pEv.dealt = r2.dealt; pEv.brokeCharge = brokeCharge;
+  } else if (pm === 'shield') {
+    d.pshield = stance.shield + masteryLv + (d.charm==='silk'?2:0);
+  } else if (pm === 'fold') {
+    d.pcharge = true;
+    d.pchargeBonus = speedBonus + qteBonus + masteryLv + charmBonus + weakBonus; /* fast counter + mash = heavier strike */
+  } else if (pm === 'refold') {
+    if (d.prefolds > 0) {
+      d.prefolds--;
+      pEv.healed = Math.min(6 + speedBonus + masteryLv + (d.charm==='feather'?1:0), d.pmax - d.php);
+      d.php += pEv.healed;
+    }
+  }
+  pEv.weather = d.weather; pEv.weakBonus = weakBonus; pEv.masteryLv = masteryLv; pEv.finisher = finisher;
+  if (weakBonus > 0 && pEv.dealt > 0 && !d.weaknessFound) { d.weaknessFound = true; pEv.weaknessFound = true; }
+  if (finisher === 'tear' && pEv.dealt > 0) { var fx = Math.min(d.rhp, 4); d.rhp -= fx; d.tearsDealt += fx; pEv.dealt += fx; pEv.finisherDealt = fx; }
+  if (finisher === 'heal') { var fh = Math.min(4, d.pmax - d.php); pEv.healed += fh; d.php += fh; }
+  if (pEv.dealt > 0) d.scarsR.push(pm);
+  ev.push(pEv);
+  if (d.rhp <= 0) { d.over = 'win'; return ev; }
+  checkTransform(d, ev);
+
+  /* --- rival executes its telegraphed move --- */
+  var rm = intent;
+  if (finisher === 'stun') { ev.push({actor:'rival', move:rm, dealt:0, blocked:0, healed:0, counter:false, feint:d.feint, stunned:true});
+    checkTransform(d, ev); d.turn++; return ev; }
+  d.rivalLast.push(rm);
+  var rEv = { actor: 'rival', move: rm, dealt: 0, blocked: 0, healed: 0, counter: false, feint: d.feint };
+  var scale = d.opp.dmg * (d.transformedR ? 1.12 : 1);
+  if (rm === 'peck') {
+    var rawR = d.rcharge ? Math.round(11 * scale) : Math.round((5 + spread(rng)) * scale);
+    var rCharged = d.rcharge; d.rcharge = false;
+    if (pm === 'refold') rawR += 2;                       // caught refolding
+    rawR += stance.taken;
+    var rr = applyHit(d, 'player', rawR, false);
+    rEv.dealt = rr.dealt; rEv.blocked = rr.blocked; rEv.charged = rCharged;
+    if (isCounter && pm === 'shield') {                   // perfect block: reflect
+      var refl = Math.min(d.rhp, 3 + speedBonus + stance.reflect + (speedTier==='perfect' ? 2 : 0));
+      if (speedTier==='perfect') { rEv.parry = true; d.parries++; d.crowd = Math.min(100, d.crowd + 15); }
+      d.rhp -= refl; d.tearsDealt += refl;
+      rEv.reflected = refl;
+    }
+  } else if (rm === 'cut') {
+    var rawRC = Math.round((d.rcharge ? 6 : 3 + spread(rng)) * scale) + stance.taken;
+    d.rcharge = false;
+    if (isCounter && pm === 'peck') rawRC = Math.ceil(rawRC / 2); // outranged
+    var brokeP = d.pcharge; d.pcharge = false;
+    var rc = applyHit(d, 'player', rawRC, true);
+    rEv.dealt = rc.dealt; rEv.brokeCharge = brokeP;
+  } else if (rm === 'shield') {
+    d.rshield = d.opp.shield || 7;
+  } else if (rm === 'fold') {
+    if (!(isCounter && pm === 'cut')) d.rcharge = true;   // interrupted = no charge
+    else rEv.interrupted = true;
+  } else if (rm === 'refold') {
+    if (d.rrefolds > 0) {
+      d.rrefolds--;
+      rEv.healed = Math.min(6, d.rmax - d.rhp);
+      d.rhp += rEv.healed;
+    }
+  }
+  if (rEv.dealt > 0) d.scarsP.push(rm);
+  if (rEv.reflected) d.scarsR.push('shield');
+  ev.push(rEv);
+  if (rEv.dealt > 0) d.combo = 0;                          // taking a tear breaks the streak
+  if (d.rhp <= 0) { d.over = 'win'; return ev; }
+  if (d.php <= 0) { d.over = 'lose'; return ev; }
+  checkTransform(d, ev);
+  d.turn++;
+  return ev;
+}
+
+/* ================================================================
+   SOUND — synthesized WebAudio SFX + music loop, no files.
+   Lazy AudioContext on first gesture; every call guarded so
+   sound can never break play or the headless harness.
+   ================================================================ */
+var SFX = (function () {
+  var actx = null, master = null, musicGain = null, muted = false;
+  var AC = (typeof window !== 'undefined') ? (window.AudioContext || window.webkitAudioContext) : null;
+  var musicTimer = null, nextNoteTime = 0, step = 0, intensity = 1;
+
+  function ensure() {
+    if (actx || !AC) return actx;
+    try {
+      actx = new AC();
+      master = actx.createGain(); master.gain.value = 0.6;
+      /* Gentle compressor: no harsh peaks when SFX stack on music. */
+      if (actx.createDynamicsCompressor) {
+        var comp = actx.createDynamicsCompressor();
+        comp.threshold.value = -18; comp.knee.value = 24; comp.ratio.value = 6;
+        comp.attack.value = 0.004; comp.release.value = 0.18;
+        master.connect(comp); comp.connect(actx.destination);
+      } else master.connect(actx.destination);
+      musicGain = actx.createGain(); musicGain.gain.value = 0.38; musicGain.connect(master);
+    } catch (e) { actx = null; }
+    return actx;
+  }
+  function resume() {
+    var c = ensure();
+    if (c && c.state === 'suspended') { try { c.resume(); } catch (e) {} }
+    startMusic();
+  }
+  function tone(o) {
+    var c = ensure(); if (!c || muted) return;
+    try {
+      var t0 = o.at !== undefined ? o.at : c.currentTime + (o.delay || 0);
+      var osc = c.createOscillator(), g = c.createGain();
+      osc.type = o.type || 'triangle';
+      osc.frequency.setValueAtTime(o.f, t0);
+      if (o.f2) osc.frequency.exponentialRampToValueAtTime(Math.max(1, o.f2), t0 + o.dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(o.vol || 0.25, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + o.dur);
+      osc.connect(g); g.connect(o.music ? musicGain : master);
+      osc.start(t0); osc.stop(t0 + o.dur + 0.05);
+    } catch (e) {}
+  }
+  function noise(o) {
+    var c = ensure(); if (!c || muted) return;
+    try {
+      var t0 = o.at !== undefined ? o.at : c.currentTime + (o.delay || 0);
+      var len = Math.max(1, Math.floor(c.sampleRate * o.dur));
+      var buf = c.createBuffer(1, len, c.sampleRate);
+      var ch = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      var src = c.createBufferSource(); src.buffer = buf;
+      var flt = c.createBiquadFilter();
+      flt.type = o.ftype || 'bandpass'; flt.frequency.value = o.freq || 900; flt.Q.value = o.q || 1;
+      var g = c.createGain();
+      g.gain.setValueAtTime(o.vol || 0.25, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + o.dur);
+      src.connect(flt); flt.connect(g); g.connect(o.music ? musicGain : master);
+      src.start(t0); src.stop(t0 + o.dur + 0.05);
+    } catch (e) {}
+  }
+  var SOUNDS = {
+    start:   function (d) { tone({ f: 880, dur: 0.07, vol: 0.25, delay: d }); },
+    click:   function (d) { tone({ f: 660, dur: 0.05, vol: 0.2, delay: d }); },
+    peck:    function (d) { tone({ f: 700, f2: 340, dur: 0.07, vol: 0.28, delay: d }); noise({ dur: 0.04, vol: 0.15, freq: 2400, delay: d }); },
+    peckLow: function (d) { tone({ f: 500, f2: 260, dur: 0.08, vol: 0.28, delay: d }); noise({ dur: 0.04, vol: 0.15, freq: 1800, delay: d }); },
+    cut:     function (d) { noise({ dur: 0.12, vol: 0.3, freq: 3400, q: 2, ftype: 'highpass', delay: d }); tone({ f: 1400, f2: 500, dur: 0.1, type: 'sawtooth', vol: 0.08, delay: d }); },
+    tear:    function (d) { noise({ dur: 0.22, vol: 0.27, freq: 700, q: 0.6, delay: d }); noise({ dur: 0.14, vol: 0.25, freq: 1600, q: 0.8, delay: (d || 0) + 0.03 }); },
+    hit:     function (d) { tone({ f: 180, f2: 70, dur: 0.14, type: 'sine', vol: 0.32, delay: d }); noise({ dur: 0.05, vol: 0.3, freq: 900, delay: d }); },
+    shield:  function (d) { tone({ f: 520, dur: 0.12, type: 'sine', vol: 0.22, delay: d }); tone({ f: 780, dur: 0.09, vol: 0.15, delay: (d || 0) + 0.02 }); },
+    charge:  function (d) { tone({ f: 220, f2: 660, dur: 0.28, type: 'sawtooth', vol: 0.14, delay: d }); },
+    heal:    function (d) { tone({ f: 523, dur: 0.12, type: 'sine', vol: 0.2, delay: d }); tone({ f: 784, dur: 0.16, type: 'sine', vol: 0.2, delay: (d || 0) + 0.09 }); },
+    counter: function (d) { tone({ f: 1047, dur: 0.1, vol: 0.22, delay: d }); tone({ f: 1568, dur: 0.16, vol: 0.2, delay: (d || 0) + 0.07 }); },
+    feint:   function (d) { tone({ f: 900, f2: 450, dur: 0.16, type: 'square', vol: 0.1, delay: d }); },
+    win:     function (d) { var n = [523, 659, 784, 1047]; for (var i = 0; i < n.length; i++) tone({ f: n[i], dur: 0.16, vol: 0.28, delay: (d || 0) + i * 0.1 }); },
+    lose:    function (d) { var n = [220, 175, 147]; for (var i = 0; i < n.length; i++) tone({ f: n[i], dur: 0.2, type: 'sine', vol: 0.28, delay: (d || 0) + i * 0.13 }); },
+    champion: function (d) { var n = [523, 659, 784, 1047, 784, 1047, 1319]; for (var i = 0; i < n.length; i++) tone({ f: n[i], dur: 0.2, vol: 0.3, delay: (d || 0) + i * 0.13 }); },
+    perfect: function (d) { var n = [1319, 1568, 2093]; for (var i = 0; i < n.length; i++) tone({ f: n[i], dur: 0.14, type: 'sine', vol: 0.24, delay: (d || 0) + i * 0.05 }); noise({ dur: 0.16, vol: 0.18, freq: 5200, ftype: 'highpass', delay: d }); },
+    fast:    function (d) { tone({ f: 1175, dur: 0.1, type: 'sine', vol: 0.2, delay: d }); tone({ f: 1568, dur: 0.13, type: 'sine', vol: 0.18, delay: (d || 0) + 0.05 }); },
+    timeout: function (d) { tone({ f: 392, f2: 196, dur: 0.3, type: 'sine', vol: 0.2, delay: d }); },
+    tick:    function (d) { tone({ f: 1568, dur: 0.04, type: 'square', vol: 0.07, delay: d }); },
+    qteHit:  function (d) { noise({ dur: 0.05, vol: 0.16, freq: 2600, ftype: 'highpass', delay: d }); tone({ f: 740, dur: 0.05, vol: 0.14, delay: d }); },
+    qteDone: function (d) { tone({ f: 523, f2: 1047, dur: 0.24, type: 'sawtooth', vol: 0.16, delay: d }); noise({ dur: 0.2, vol: 0.2, freq: 1200, delay: (d || 0) + 0.05 }); },
+    whoosh:  function (d) { noise({ dur: 0.28, vol: 0.16, freq: 900, q: 1.4, delay: d }); },
+    drum:    function (d) { tone({ f: 120, f2: 55, dur: 0.22, type: 'sine', vol: 0.3, delay: d }); },
+    /* Signature final blow: huge tear + taiko + paper-cut chime. */
+    papercut: function (d) { noise({ dur: 0.55, vol: 0.3, freq: 650, q: 0.5, delay: d });
+      noise({ dur: 0.4, vol: 0.24, freq: 2200, q: 0.8, delay: (d || 0) + 0.05 });
+      tone({ f: 110, f2: 48, dur: 0.5, type: 'sine', vol: 0.32, delay: d });
+      var n = [1047, 1319, 1568, 2093];
+      for (var i = 0; i < n.length; i++) tone({ f: n[i], dur: 0.3, type: 'sine', vol: 0.16, delay: (d || 0) + 0.12 + i * 0.07 }); },
+    cheer:   function (d) { noise({ dur: 0.7, vol: 0.1, freq: 1400, q: 0.4, delay: d });
+      tone({ f: 784, dur: 0.18, type: 'sine', vol: 0.12, delay: (d || 0) + 0.08 });
+      tone({ f: 1047, dur: 0.22, type: 'sine', vol: 0.12, delay: (d || 0) + 0.18 }); },
+    milestone: function (d) { var n = [659, 880, 1175, 1568];
+      for (var i = 0; i < n.length; i++) tone({ f: n[i], dur: 0.16, type: 'triangle', vol: 0.18, delay: (d || 0) + i * 0.06 }); },
+    parry:   function (d) { tone({f:1568,dur:0.12,type:'triangle',vol:0.24,delay:d}); tone({f:2349,dur:0.2,type:'sine',vol:0.2,delay:(d||0)+0.06}); noise({dur:0.18,vol:0.16,freq:4200,ftype:'highpass',delay:d}); },
+    transform:function(d){ var n=[392,523,659,880,1175]; for(var i=0;i<n.length;i++) tone({f:n[i],dur:0.22,type:'triangle',vol:0.2,delay:(d||0)+i*0.08}); noise({dur:0.5,vol:0.14,freq:900,delay:d}); },
+    wind:    function (d) { noise({dur:0.7,vol:0.12,freq:600,q:0.7,delay:d}); noise({dur:0.5,vol:0.08,freq:1100,q:0.8,delay:(d||0)+0.15}); },
+    chant:   function (d) { var n=[659,659,784,880]; for(var i=0;i<n.length;i++) tone({f:n[i],dur:0.16,type:'square',vol:0.07,delay:(d||0)+i*0.14}); noise({dur:0.6,vol:0.1,freq:1500,delay:d}); },
+    finisher:function(d){ tone({f:220,f2:880,dur:0.35,type:'sawtooth',vol:0.14,delay:d}); noise({dur:0.35,vol:0.2,freq:2000,ftype:'highpass',delay:(d||0)+0.1}); },
+    charm:   function (d) { tone({f:1047,dur:0.14,type:'sine',vol:0.2,delay:d}); tone({f:1568,dur:0.2,type:'sine',vol:0.18,delay:(d||0)+0.09}); },
+    mastery: function (d) { var n=[784,1047,1319]; for(var i=0;i<n.length;i++) tone({f:n[i],dur:0.15,type:'triangle',vol:0.18,delay:(d||0)+i*0.07}); },
+    taunt:   function (d) { tone({ f: 392, f2: 330, dur: 0.12, type: 'square', vol: 0.05, delay: d });
+      tone({ f: 330, f2: 262, dur: 0.16, type: 'square', vol: 0.05, delay: (d || 0) + 0.13 }); }
+  };
+  function play(name, delay) {
+    if (muted) return;
+    var fn = SOUNDS[name]; if (!fn) return;
+    try { fn(delay || 0); } catch (e) {}
+  }
+
+  /* Music: koto-like plucked pentatonic loop over Am–F–C–G.
+     8th-note steps, lookahead scheduler, paper-shaker noise. */
+  var CHORDS = [ [110, 220, 261.6, 329.6], [87.3, 174.6, 220, 261.6],
+                 [130.8, 261.6, 329.6, 392], [98, 196, 246.9, 293.7] ];
+  var MELODY = [440, 0, 523.3, 0, 659.3, 0, 523.3, 440,
+                349.2, 0, 440, 0, 523.3, 0, 440, 0,
+                523.3, 0, 659.3, 0, 784, 0, 659.3, 523.3,
+                587.3, 0, 493.9, 0, 440, 0, 0, 0];
+  function scheduleStep(s, t) {
+    var bar = Math.floor(s / 8) % 4, beat = s % 8;
+    var chord = CHORDS[bar];
+    if (beat === 0) tone({ f: chord[0], dur: 1.6, type: 'sine', vol: 0.22, at: t, music: true });
+    if (beat === 0 || beat === 4) {
+      tone({ f: chord[2], dur: 0.9, type: 'triangle', vol: 0.1, at: t, music: true });
+      tone({ f: chord[3], dur: 0.9, type: 'triangle', vol: 0.08, at: t + 0.02, music: true });
+    }
+    var m = MELODY[s % 32];
+    if (m) { tone({ f: m, dur: 0.55, type: 'triangle', vol: 0.15, at: t, music: true });
+      tone({ f: m * 2, dur: 0.28, type: 'sine', vol: 0.045, at: t, music: true }); /* koto string harmonic */ }
+    if (intensity >= 2 && beat % 2 === 1) {
+      var hi = MELODY[(s + 16) % 32];
+      if (hi) tone({ f: hi * 2, dur: 0.3, type: 'sine', vol: 0.05, at: t, music: true });
+    }
+    if (beat % 2 === 0) noise({ dur: 0.03, vol: 0.035, freq: 6000, ftype: 'highpass', at: t, music: true });
+    if (intensity >= 2 && (beat === 0 || beat === 4)) tone({ f: 110, f2: 52, dur: 0.24, type: 'sine', vol: 0.26, at: t, music: true });
+    if (intensity >= 3) {
+      if (beat % 2 === 1) noise({ dur: 0.03, vol: 0.045, freq: 7000, ftype: 'highpass', at: t, music: true });
+      if (beat === 6) tone({ f: 147, f2: 73, dur: 0.18, type: 'sine', vol: 0.2, at: t, music: true });
+      var arp = chord[1 + (beat % 3)];
+      if (arp) tone({ f: arp * 2, dur: 0.22, type: 'triangle', vol: 0.05, at: t, music: true });
+    }
+  }
+  function startMusic() {
+    var c = ensure();
+    if (!c || musicTimer) return;
+    nextNoteTime = c.currentTime + 0.1; step = 0;
+    musicTimer = setInterval(function () {
+      if (!actx || muted) { if (actx) nextNoteTime = Math.max(nextNoteTime, actx.currentTime + 0.05); return; }
+      var stepDur = intensity >= 3 ? 0.18 : (intensity >= 2 ? 0.21 : 0.26);
+      while (nextNoteTime < actx.currentTime + 0.35) {
+        scheduleStep(step, nextNoteTime);
+        nextNoteTime += stepDur; step++;
+      }
+    }, 90);
+  }
+  function setMuted(m) {
+    muted = !!m;
+    try { if (soundBtn) soundBtn.textContent = muted ? 'Sound: OFF' : 'Sound: ON'; } catch (e) {}
+  }
+  return {
+    ensure: ensure, resume: resume, play: play, startMusic: startMusic,
+    setIntensity: function (i) { intensity = i; },
+    isMuted: function () { return muted; },
+    toggleMute: function () { setMuted(!muted); return muted; },
+    setMuted: setMuted,
+    hasAudio: function () { return !!AC; },
+    musicPlaying: function () { return !!musicTimer; }
+  };
+})();
+
+/* ================================================================
+   GAME STATE + FLOW
+   ================================================================ */
+var S = {
+  state: 'title',          // title | howto | ladder | duel | between | champion | gameover
+  paused: false,
+  tier: 0,                 // current ladder opponent index
+  playerHP: PLAYER_MAX_HP, // carried between duels
+  duel: null,
+  log: [],
+  anims: [],               // queued event animations
+  particles: [],           // tear chunks, petals, sparkles
+  floaters: [],            // damage numbers / banners
+  shake: 0,
+  zoom: 0,          // counter zoom-pulse timer (ms)
+  timerTotal: 9000, timerLeft: 9000, timedOut: false, lastTickSec: -1,
+  qte: null,        // {hits, left, total, speedFrac, timedOut}
+  hitStop: 0,       // ms of freeze-frame on big hits
+  transT: 0, prevState: 'title', titleDemoT: 0,
+  busy: false,
+  stance: 'balanced', ngPlus: false, taunt: null, finalBlow: false, charm: null, charmPicked: false,
+  daily: false, dailySeed: 0, dailyRng: null, titleTear: 0, finisherChoice: 'tear', crowd: 0,
+  telegraphT: 0,           // ms since intent shown (fold-flash anim)
+  stats: { wins: 0, counters: 0, tears: 0, bestCombo: 0, duels: 0, turns: 0, perfects: 0 },
+  time: 0,
+  hpShown: { p: PLAYER_MAX_HP, r: 30 } // animated HP bars
+};
+
+function addLog(msg) { S.log.push(msg); if (S.log.length > 3) S.log.shift(); }
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function todaySeed(){var d=new Date();return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();}
+function rng() { return (S.daily && S.dailyRng) ? S.dailyRng() : Math.random(); }
+function toggleDaily(){ S.daily=!S.daily; S.dailySeed=todaySeed(); S.dailyRng=mulberry32(S.dailySeed); SFX.play('charm'); return S.daily; }
+
+/* Persistent records (guarded: storage may be unavailable). */
+var RECORDS = { bestCombo: 0, championWins: 0, fastestTurns: 0, bestScore: 0, mastery: {peck:0,cut:0,shield:0,fold:0,refold:0} };
+try {
+  var savedRec = (typeof localStorage !== 'undefined') && localStorage.getItem('paperCutRecords');
+  if (savedRec) { var parsed = JSON.parse(savedRec); for (var rk in RECORDS) if (parsed[rk]) RECORDS[rk] = parsed[rk]; if (!RECORDS.mastery) RECORDS.mastery={peck:0,cut:0,shield:0,fold:0,refold:0}; }
+} catch (e) {}
+function saveRecords() {
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem('paperCutRecords', JSON.stringify(RECORDS)); } catch (e) {}
+}
+function runScore() {
+  var sc = Math.max(0, S.stats.wins * 500 + S.stats.counters * 100 + S.stats.tears * 10 +
+    S.stats.bestCombo * 150 + (S.stats.perfects || 0) * 75 - S.stats.turns * 5);
+  return S.ngPlus ? Math.round(sc * 1.5) : sc; /* New Game+ pays 1.5x score */
+}
+function gradeChase() {
+  var sc = runScore(), g = runGrade();
+  var next = { D: ['C', 2500], C: ['B', 5500], B: ['A', 8500], A: ['S', 11000], S: null }[g];
+  if (!next) return 'Top grade S — defend the crown!';
+  return 'Next grade ' + next[0] + ' at ' + next[1] + ' — ' + Math.max(0, next[1] - sc) + ' to go';
+}
+function unlocked() { return RECORDS.championWins > 0; }
+function setStance(name) {
+  if (STANCES[name]) { S.stance = name; SFX.play('click'); }
+  return S.stance;
+}
+function toggleNGPlus() {
+  if (!unlocked()) return false;
+  S.ngPlus = !S.ngPlus; SFX.play('click');
+  return S.ngPlus;
+}
+function showTaunt(text) { S.taunt = { text: text, t: 0, dur: 2600 }; SFX.play('taunt'); }
+function rivalTaunt(kind) {
+  var opp = OPPONENTS[S.tier];
+  if (!opp.taunts) return;
+  var idx = kind === 'start' ? 0 : (kind === 'slow' ? 1 : 2);
+  showTaunt(opp.name + ': “' + opp.taunts[idx % opp.taunts.length] + '”');
+}
+function runGrade() {
+  var sc = runScore();
+  if (S.state === 'champion' && sc >= 11000) return 'S';
+  if (S.stats.wins >= 5 || sc >= 8500) return 'A';
+  if (S.stats.wins >= 3 || sc >= 5500) return 'B';
+  if (S.stats.wins >= 1 || sc >= 2500) return 'C';
+  return 'D';
+}
+function scoreText() {
+  return 'PAPER CUT: Origami Duel — Grade ' + runGrade() + ' · Score ' + runScore() +
+    ' · Wins ' + S.stats.wins + '/5 · Counters ' + S.stats.counters +
+    ' · Best combo x' + S.stats.bestCombo + ' · Paper torn ' + S.stats.tears + (S.daily ? ' · Daily '+S.dailySeed : '') + (S.charm ? ' · Charm '+CHARMS[S.charm].label : '');
+}
+function copyScore() {
+  var txt = scoreText();
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt);
+      if (shareBtn) shareBtn.textContent = 'Copied!';
+      setTimeout(function () { if (shareBtn) shareBtn.textContent = 'Copy Score'; }, 1600);
+      return txt;
+    }
+  } catch (e) {}
+  addLog(txt);
+  return txt;
+}
+
+function startTournament() {
+  S.tier = 0;
+  S.playerHP = PLAYER_MAX_HP;
+  S.stats = { wins: 0, counters: 0, tears: 0, bestCombo: 0, duels: 0, turns: 0, perfects: 0 };
+  S.charm = null; S.charmPicked = false; S.crowd = 0; if (S.daily) { S.dailySeed = todaySeed(); S.dailyRng = mulberry32(S.dailySeed); }
+  SFX.play('start');
+  startDuel(); /* straight into the action — ladder shows between duels */
+}
+
+/* Counter window per tier: generous vs PIP, tight vs the boss.
+   Empty bar = counter bonus lost, move still resolves normally. */
+var TIMER_MS = [9000, 7500, 6500, 5500, 4500];
+function resetTimer() {
+  S.timerTotal = Math.round((TIMER_MS[S.tier] || 6000) * (S.ngPlus ? 0.85 : 1) * (S.charm==='silk'?1.2:1) * ((S.duel&&S.duel.weather==='gust')?0.85:1));
+  S.timerLeft = S.timerTotal;
+  S.timedOut = false;
+  S.lastTickSec = -1;
+}
+
+function startDuel() {
+  S.duel = newDuel(S.tier, S.playerHP,
+    { stance: S.stance, ngPlus: S.ngPlus, qteCap: unlocked() ? 5 : 3, charm: S.charm, mastery: RECORDS.mastery });
+  S.duel.crowd = S.crowd || 0; /* Double Fold unlock */
+  S.finalBlow = false;
+  S.log = [];
+  S.anims = []; S.floaters = [];
+  S.busy = false; S.paused = false;
+  S.hpShown.p = S.duel.php; S.hpShown.r = S.duel.rhp;
+  chooseIntent(S.duel, rng);
+  S.telegraphT = 0;
+  resetTimer();
+  S.qte = null; S.hitStop = 0;
+  S.state = 'duel';
+  SFX.setIntensity([1, 1, 2, 2, 3][S.tier] || 1); /* music heats up per opponent */
+  addLog(OPPONENTS[S.tier].name + ' ' + OPPONENTS[S.tier].title + ' unfolds before you.');
+  addLog('It telegraphs ' + MOVE_LABEL[S.duel.intentShown] + ' — counter FAST for a PERFECT bonus!');
+  addLog(ARENAS[S.tier].name + ' · ' + STANCES[S.stance].label + (S.charm?' · '+CHARMS[S.charm].label:'') + (S.daily?' · DAILY '+S.dailySeed:'') + (S.ngPlus?' · NG+':''));
+  addLog('Weakness: ??? — discover it with the right move!');
+  rivalTaunt('start');
+  SFX.play('start');
+}
+
+function endDuel() {
+  var d = S.duel;
+  S.stats.duels++;
+  S.stats.turns += d.turn;
+  S.stats.counters += d.counters;
+  S.stats.perfects += d.perfects || 0;
+  S.stats.tears += d.tearsDealt;
+  if (d.bestCombo > S.stats.bestCombo) S.stats.bestCombo = d.bestCombo;
+  S.busy = false; S.crowd = d.crowd || 0;
+  if (d.over === 'win') {
+    S.stats.wins++;
+    S.playerHP = Math.min(PLAYER_MAX_HP, d.php + HEAL_BETWEEN + (S.charm==='feather'?4:0)); S.charmPicked = false;
+    if (S.tier >= OPPONENTS.length - 1) {
+      S.state = 'champion';
+      RECORDS.championWins++;
+      if (!RECORDS.fastestTurns || S.stats.turns < RECORDS.fastestTurns) RECORDS.fastestTurns = S.stats.turns;
+      SFX.play('champion');
+      burst(W / 2, 200, 60, ['#c0392b', '#d9a441', '#f7f1de', '#3d7bd9']);
+    } else {
+      S.state = 'between';
+      SFX.play('win');
+    }
+  } else {
+    S.state = 'gameover';
+    SFX.play('lose');
+  }
+  if (S.stats.bestCombo > RECORDS.bestCombo) RECORDS.bestCombo = S.stats.bestCombo;
+  if (runScore() > RECORDS.bestScore) RECORDS.bestScore = runScore();
+  saveRecords();
+  SFX.setIntensity(1);
+}
+
+/* Player picks a move: resolve the round in CORE, then animate events. */
+function gainMastery(pm, counter) { var before = Math.floor((RECORDS.mastery[pm]||0)/10);
+  RECORDS.mastery[pm] = (RECORDS.mastery[pm]||0) + (counter?2:1); saveRecords();
+  if (Math.floor(RECORDS.mastery[pm]/10) > before) { SFX.play('mastery'); banner('MASTERY UP: '+MOVE_LABEL[pm]+'!', '#1e8449'); } }
+function pickCharm(name) { if (!CHARMS[name]) return false; S.charm = name; S.charmPicked = true; SFX.play('charm'); return true; }
+function playerMove(idx) {
+  if (S.state !== 'duel' || S.busy || S.paused || !S.duel || S.duel.over) return;
+  var pm = MOVES[idx];
+  if (pm === 'refold' && S.duel.prefolds <= 0) { addLog('No refolds left this duel!'); return; }
+  var speedFrac = S.timedOut ? 0 : Math.max(0, S.timerLeft / S.timerTotal);
+  S.busy = true;
+  if (pm === 'fold') {
+    /* Reflex QTE: mash SPACE / tap the arena to fold harder. */
+    S.qte = { hits: 0, left: 1300, total: 1300, speedFrac: speedFrac, timedOut: S.timedOut };
+    SFX.play('charge');
+    return;
+  }
+  var fin = (S.duel.combo >= 5 && !S.timedOut) ? S.finisherChoice : null;
+  var events = resolveRound(S.duel, pm, rng, { speedFrac: speedFrac, timedOut: S.timedOut, finisher: fin });
+  gainMastery(pm, events[0] && events[0].counter);
+  queueEvents(events);
+}
+function qteTap() {
+  if (!S.qte || S.paused) return false;
+  S.qte.hits++;
+  SFX.play('qteHit');
+  burst(250 + (Math.random() - 0.5) * 170, 238 + (Math.random() - 0.5) * 40, 3,
+    ['#f5c542', '#f7f1de', '#d9a441']);
+  return true;
+}
+function finishQTE() {
+  var q = S.qte; S.qte = null;
+  var bonus = Math.min(S.duel.qteCap || 3, Math.floor(q.hits / 3));
+  SFX.play('qteDone');
+  banner(bonus > 0 ? (unlocked() ? 'DOUBLE FOLD +' : 'FOLDED HARD +') + bonus + '!' : 'POWER FOLD!', '#8a5a00');
+  var fin2 = (S.duel.combo >= 5 && !q.timedOut) ? S.finisherChoice : null;
+  var events = resolveRound(S.duel, 'fold', rng,
+    { speedFrac: q.speedFrac, timedOut: q.timedOut, qteBonus: bonus, finisher: fin2 });
+  gainMastery('fold', events[0] && events[0].counter);
+  queueEvents(events);
+}
+
+function queueEvents(events) {
+  events.forEach(function (e) { S.anims.push({ ev: e, t: 0, dur: e.counter ? 880 : 540, started: false }); });
+  if (S.duel && S.duel.over) { /* signature slow-motion final blow */
+    S.anims.push({ ev: { actor: 'final', move: 'papercut', dealt: 0, winner: S.duel.over, ko: KO_LINES[OPPONENTS[S.tier].species] },
+      t: 0, dur: 1700, started: false });
+  }
+}
+
+function foeNameSafe(d){ return OPPONENTS[d.tier].name; }
+function onEventStart(e) {
+  var d = S.duel;
+  if (e.actor === 'final') {
+    S.finalBlow = true;
+    S.hitStop = 160; S.shake = 15; S.zoom = 700;
+    SFX.play('papercut'); SFX.play('cheer', 0.35);
+    banner(e.winner==='win' && e.ko ? e.ko : 'PAPER CUT!', '#c0392b');
+    var lx = e.winner === 'win' ? 710 : 250;
+    burst(lx, GY - 80, 130, ['#f7f1de', '#efe3c2', '#c0392b', '#d9a441', '#3d7bd9']);
+    burst(W / 2, GY - 200, 50, ['#c0392b', '#d9a441', '#f7f1de']);
+    addLog(e.winner === 'win' ? 'FINAL BLOW — paper explodes!' : 'FINAL BLOW — your paper explodes!');
+    return;
+  }
+  if (e.actor === 'transform') { SFX.play('transform'); S.shake = Math.max(S.shake, 10); S.zoom = 500;
+    banner(e.side==='player' ? 'PHOENIX CRANE AWAKENS!' : foeNameSafe(d)+' SECOND FOLD!', e.side==='player' ? '#c0392b' : '#7d3c98');
+    burst(e.side==='player'?250:710, GY-90, 70, ['#f5c542','#c0392b','#f7f1de','#7d3c98']);
+    addLog(e.side==='player' ? 'You refold into PHOENIX CRANE — Peck +2!' : 'Rival refolds into a new form — shield +4, damage up!');
+    return; }
+  var foeName = OPPONENTS[d.tier].name;
+  if (e.actor === 'player') {
+    if (e.move === 'peck') SFX.play('peck');
+    else if (e.move === 'cut') SFX.play('cut');
+    else if (e.move === 'shield') SFX.play('shield');
+    else if (e.move === 'fold') SFX.play('charge');
+    else if (e.move === 'refold') SFX.play('heal');
+    if (e.dealt > 0) { SFX.play('tear', 0.12); tearBurst('rival', e.dealt); }
+    if (e.counter) { SFX.play('counter', 0.1); S.zoom = 420; S.hitStop = 90;
+      if (e.speedTier === 'perfect') { SFX.play('perfect', 0.05); banner('PERFECT COUNTER!', '#b9770e'); S.shake = Math.max(S.shake, 8); }
+      else if (e.speedTier === 'fast') { SFX.play('fast', 0.05); banner('FAST COUNTER!', '#c0392b'); }
+      else banner(d.combo >= 3 ? 'FOLD FRENZY x' + d.combo + '!' : 'COUNTER!', '#c0392b');
+      if (d.combo >= 3) burst(710, GY - 100, 36, ['#c0392b', '#d9a441', '#f7f1de']);
+      if (d.combo === 3 || d.combo === 5 || d.combo === 8) { /* combo milestones */
+        SFX.play('milestone', 0.15); SFX.play('cheer', 0.2);
+        floater(W / 2, GY - 190, 'COMBO x' + d.combo + ' — CROWD GOES WILD!', '#b9770e', 30);
+        burst(160, H - 40, 34, ['#c0392b', '#d9a441', '#f7f1de']);
+        burst(800, H - 40, 34, ['#3d7bd9', '#d9a441', '#f7f1de']);
+      } }
+    if (e.timedOut) { banner('TOO SLOW…', '#7d3c98'); rivalTaunt('slow'); }
+    if (e.weaknessFound) { banner('WEAKNESS FOUND: '+MOVE_LABEL[e.move]+'!', '#1e8449'); SFX.play('mastery',0.1); }
+    if (e.finisher) { banner('COMBO FINISHER: '+e.finisher.toUpperCase()+'!', '#b9770e'); SFX.play('finisher',0.08); }
+    if (d.crowd >= 100) { banner('CROWD CHANT! PAPER! CUT!', '#c0392b'); SFX.play('chant',0.1); d.crowd = 40; S.crowd = 40; }
+    if (e.move === 'fold' && e.qteBonus > 0) addLog('Mash bonus: next strike +' + e.qteBonus + '!');
+    var msg = 'You ' + MOVE_LABEL[e.move].toLowerCase();
+    if (e.dealt > 0) msg += ' — tore ' + e.dealt + ' off ' + foeName;
+    if (e.blocked > 0) msg += ' (' + e.blocked + ' blocked)';
+    if (e.brokeCharge) msg += ' — charge cut!';
+    if (e.healed > 0) msg += ' — healed ' + e.healed;
+    if (e.counter) msg += ' — COUNTER!';
+    addLog(msg + '.');
+  } else {
+    if (e.feint) { SFX.play('feint'); banner('FEINT!', '#7d3c98'); }
+    if (e.move === 'peck') SFX.play('peckLow');
+    else if (e.move === 'cut') SFX.play('cut');
+    else if (e.move === 'shield') SFX.play('shield');
+    else if (e.move === 'fold') SFX.play('charge');
+    else if (e.move === 'refold') SFX.play('heal');
+    if (e.dealt > 0) { SFX.play('tear', 0.12); tearBurst('player', e.dealt); }
+    if (e.reflected) { tearBurst('rival', e.reflected); }
+    if (e.parry) { SFX.play('parry',0.05); banner('PERFECT PARRY!', '#3d7bd9'); S.hitStop = Math.max(S.hitStop,140); S.zoom = 520; }
+    if (e.stunned) { banner('STUNNED!', '#b9770e'); addLog(foeName + ' is stunned by your finisher!'); }
+    var m2 = foeName + ' ' + MOVE_LABEL[e.move].toLowerCase() + 's';
+    if (e.dealt > 0) m2 += ' — tore ' + e.dealt + ' off you';
+    if (e.blocked > 0) m2 += ' (' + e.blocked + ' blocked)';
+    if (e.reflected) m2 += ' — reflected ' + e.reflected + '!';
+    if (e.interrupted) m2 += ' — interrupted!';
+    if (e.brokeCharge) m2 += ' — your charge is cut!';
+    if (e.healed > 0) m2 += ' — healed ' + e.healed;
+    addLog(m2 + '.');
+  }
+  if (e.dealt >= 4) S.shake = Math.min(16, 4 + e.dealt);
+  if (e.dealt >= 8) S.hitStop = Math.max(S.hitStop, 110); /* freeze-frame on big tears */
+  if (e.dealt > 0) floater(e.actor === 'player' ? 710 : 250, GY - 150, '-' + e.dealt, e.counter ? '#b9770e' : '#c0392b', e.dealt >= 8 ? 42 : 32);
+  if (e.healed > 0) floater(e.actor === 'player' ? 250 : 710, GY - 150, '+' + e.healed, '#1e8449', 30);
+  if (e.reflected) floater(710, GY - 190, '-' + e.reflected, '#b9770e', 28);
+}
+
+function afterAnims() {
+  var d = S.duel;
+  if (d.over) { endDuel(); return; }
+  chooseIntent(d, rng);
+  S.telegraphT = 0;
+  resetTimer();
+  S.busy = false;
+  addLog(OPPONENTS[d.tier].name + ' telegraphs ' + MOVE_LABEL[d.intentShown] + '…');
+  if (d.weather === 'gust') { SFX.play('wind'); banner('PAPER GUST! Cut +1, window shorter!', '#3d7bd9');
+    for (var wi=0; wi<26; wi++) S.particles.push({x:-10+Math.random()*80,y:120+Math.random()*260,vx:340+Math.random()*220,vy:(Math.random()-0.5)*60,rot:Math.random()*6.28,vr:8,size:5+Math.random()*6,life:0,maxLife:1600,color:'rgba(247,241,222,0.9)',grav:0}); }
+  if (d.adaptedTo) {
+    addLog(OPPONENTS[d.tier].name + ' reads your ' + MOVE_LABEL[d.adaptedTo] + ' habit!');
+    showTaunt(OPPONENTS[d.tier].name + ' reads your ' + MOVE_LABEL[d.adaptedTo] + ' habit!');
+  }
+}
+
+/* ================================================================
+   PARTICLES — torn paper chunks, petals, sparkles
+   ================================================================ */
+function burst(x, y, n, colors) {
+  for (var i = 0; i < n; i++) {
+    var a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 260;
+    S.particles.push({
+      x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 140,
+      rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 14,
+      size: 4 + Math.random() * 9, life: 0, maxLife: 900 + Math.random() * 700,
+      color: colors[Math.floor(Math.random() * colors.length)], grav: 520
+    });
+  }
+}
+/* Paper chunks fly off the torn fighter — count scales with damage. */
+function tearBurst(side, dmg) {
+  var x = side === 'player' ? 250 : 710, y = GY - 80;
+  var colors = side === 'player' ? ['#f7f1de', '#efe3c2', '#c0392b'] : ['#dfe9f5', '#f7f1de', '#7fb3e8'];
+  burst(x, y, Math.min(48, 10 + dmg * 4), colors);
+}
+function floater(x, y, text, color, size) {
+  S.floaters.push({ x: x, y: y, text: text, color: color, size: size || 32, t: 0, dur: 950 });
+}
+function banner(text, color) {
+  S.floaters.push({ x: W / 2, y: PORTRAIT ? 700 : 150, text: text, color: color, size: 46, t: 0, dur: 900, banner: true });
+}
+function updateParticles(dt) {
+  var s = dt / 1000;
+  S.particles = S.particles.filter(function (p) {
+    p.life += dt;
+    p.vy += p.grav * s;
+    p.x += p.vx * s; p.y += p.vy * s; p.rot += p.vr * s;
+    if (p.y > GY + 32) { p.y = GY + 32; p.vy *= -0.35; p.vx *= 0.7; p.vr *= 0.5; }
+    return p.life < p.maxLife;
+  });
+  S.floaters = S.floaters.filter(function (f) { f.t += dt; return f.t < f.dur; });
+  /* ambient falling petals */
+  if (Math.random() < dt / 900 && S.particles.length < 220) {
+    S.particles.push({
+      x: Math.random() * W, y: -12, vx: -14 + Math.random() * 28, vy: 26 + Math.random() * 30,
+      rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 3,
+      size: 3 + Math.random() * 5, life: 0, maxLife: 9000,
+      color: 'rgba(247,220,220,0.85)', grav: 6
+    });
+  }
+}
+function drawParticles() {
+  S.particles.forEach(function (p) {
+    ctx.save();
+    ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+    ctx.globalAlpha = Math.max(0, 1 - p.life / p.maxLife);
+    ctx.fillStyle = p.color;
+    ctx.strokeStyle = 'rgba(90,64,32,0.5)'; ctx.lineWidth = 1;
+    var s = p.size;
+    ctx.beginPath();
+    ctx.moveTo(-s, -s * 0.6); ctx.lineTo(s * 0.8, -s); ctx.lineTo(s, s * 0.7); ctx.lineTo(-s * 0.5, s);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  });
+  ctx.globalAlpha = 1;
+}
+function drawFloaters() {
+  S.floaters.forEach(function (f) {
+    var p = f.t / f.dur;
+    ctx.save();
+    ctx.globalAlpha = p < 0.15 ? p / 0.15 : 1 - Math.max(0, (p - 0.6) / 0.4);
+    ctx.font = F(f.size, 'bold');
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(247,241,222,0.9)';
+    var y = f.y - (f.banner ? 0 : p * 56);
+    var sc = f.banner ? (p < 0.18 ? 0.6 + 2.2 * p : 1) : 1;
+    ctx.translate(f.x, y); ctx.scale(sc, sc);
+    ctx.strokeText(f.text, 0, 0);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, 0, 0);
+    ctx.restore();
+  });
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+}
+
+/* ================================================================
+   DRAWING
+   ================================================================ */
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function poly(pts, fill, edge) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (edge) { ctx.strokeStyle = edge; ctx.lineWidth = 2; ctx.stroke(); }
+}
+function foldLines(pairs, color) {
+  ctx.save();
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+  pairs.forEach(function (pr) {
+    ctx.beginPath(); ctx.moveTo(pr[0][0], pr[0][1]); ctx.lineTo(pr[1][0], pr[1][1]); ctx.stroke();
+  });
+  ctx.restore();
+}
+/* Lasting tear scars: jagged rips that accumulate as HP drops.
+   Positions are seeded by index so a scar never jumps around. */
+function drawScars(dmgTaken, seedBase, scarMoves) {
+  var n = Math.min(9, Math.floor(dmgTaken / 5));
+  if (scarMoves && scarMoves.length) n = Math.min(9, Math.max(n, scarMoves.length));
+  ctx.save();
+  ctx.strokeStyle = 'rgba(60,35,15,0.95)'; ctx.lineWidth = 2.8;
+  for (var i = 0; i < n; i++) {
+    var seed = seedBase + i * 37.7;
+    var x = -38 + ((Math.sin(seed) * 0.5 + 0.5) * 76);
+    var y = -52 + ((Math.cos(seed * 1.3) * 0.5 + 0.5) * 58);
+    var len = 16 + (Math.sin(seed * 2.1) * 0.5 + 0.5) * 20;
+    var mv = scarMoves && scarMoves.length ? scarMoves[i % scarMoves.length] : 'cut';
+    ctx.beginPath();
+    if (mv === 'peck') { /* puncture holes */
+      ctx.arc(x + 8, y + 4, 3.4, 0, Math.PI * 2);
+      ctx.moveTo(x + 20, y + 10); ctx.arc(x + 20, y + 10, 2.6, 0, Math.PI * 2);
+    } else if (mv === 'fold') { /* crumple crosshatch */
+      ctx.moveTo(x, y); ctx.lineTo(x + len, y + 12);
+      ctx.moveTo(x, y + 12); ctx.lineTo(x + len, y);
+      ctx.moveTo(x + len / 2, y - 3); ctx.lineTo(x + len / 2, y + 15);
+    } else if (mv === 'shield') { /* reflect scorch ring */
+      ctx.arc(x + 12, y + 6, 8, 0, Math.PI * 2);
+      ctx.moveTo(x + 12 + 4.5, y + 6); ctx.arc(x + 12, y + 6, 4.5, 0, Math.PI * 2);
+    } else { /* scissor slash */
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + len * 0.4, y + 5);
+      ctx.lineTo(x + len * 0.55, y - 3);
+      ctx.lineTo(x + len, y + 6);
+    }
+    ctx.stroke();
+    /* torn flap */
+    ctx.fillStyle = 'rgba(255,252,240,0.75)';
+    ctx.beginPath();
+    ctx.moveTo(x, y); ctx.lineTo(x + len * 0.55, y - 3); ctx.lineTo(x + len * 0.3, y + 9);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function currentArena() {
+  var inDuel = (S.state === 'duel' || S.state === 'between' || S.state === 'gameover' || S.state === 'ladder');
+  return ARENAS[inDuel ? S.tier : 4];
+}
+function drawArenaProps(prop) {
+  ctx.save();
+  ctx.translate(0, GY - 400); /* ground props follow the ground line */
+  if (prop === 'pond') {
+    ctx.fillStyle = 'rgba(90,160,110,0.75)';
+    [[140, 452], [330, 486], [640, 462], [830, 492]].forEach(function (lp) {
+      ctx.beginPath(); ctx.ellipse(lp[0], lp[1], 44, 11, 0, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.fillStyle = 'rgba(247,180,200,0.95)';
+    [[140, 444], [640, 454]].forEach(function (fl) {
+      for (var i = 0; i < 5; i++) { ctx.beginPath();
+        ctx.ellipse(fl[0] + Math.cos(i * 1.26) * 8, fl[1] + Math.sin(i * 1.26) * 5, 7, 4, i, 0, Math.PI * 2); ctx.fill(); }
+    });
+  } else if (prop === 'beach') {
+    ctx.strokeStyle = 'rgba(61,123,217,0.65)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    for (var wi = 0; wi < 3; wi++) { ctx.beginPath();
+      for (var wx = 0; wx <= W; wx += 24) {
+        var wy = 428 + wi * 30 + Math.sin(wx / 55 + S.time / 420 + wi) * 6;
+        if (wx === 0) ctx.moveTo(wx, wy); else ctx.lineTo(wx, wy);
+      } ctx.stroke(); }
+    ctx.fillStyle = 'rgba(247,220,200,0.95)';
+    [[200, 500], [760, 512]].forEach(function (sh) {
+      ctx.beginPath(); ctx.arc(sh[0], sh[1], 15, Math.PI, 0); ctx.fill();
+      ctx.strokeStyle = 'rgba(180,120,90,0.8)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(sh[0] - 15, sh[1]); ctx.lineTo(sh[0] + 15, sh[1]); ctx.stroke();
+    });
+  } else if (prop === 'forest') {
+    ctx.fillStyle = 'rgba(70,45,90,0.55)';
+    [90, 210, 750, 870].forEach(function (tx) {
+      poly([[tx, 400], [tx + 42, 250], [tx + 84, 400]], 'rgba(70,45,90,0.5)', null);
+      poly([[tx + 14, 320], [tx + 42, 205], [tx + 70, 320]], 'rgba(90,60,110,0.5)', null);
+    });
+    ctx.fillStyle = 'rgba(255,240,170,0.9)';
+    for (var fi = 0; fi < 16; fi++) {
+      var fx = (Math.sin(fi * 91.7) * 0.5 + 0.5) * W + Math.sin(S.time / 500 + fi * 2) * 16;
+      var fy = 240 + (Math.cos(fi * 57.3) * 0.5 + 0.5) * 150;
+      ctx.beginPath(); ctx.arc(fx, fy, 2.6, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (prop === 'volcano') {
+    ctx.strokeStyle = 'rgba(255,110,40,0.9)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    [[120, 470, 300, 505], [560, 455, 760, 500], [330, 520, 520, 488]].forEach(function (cr) {
+      ctx.beginPath(); ctx.moveTo(cr[0], cr[1]);
+      ctx.lineTo((cr[0] + cr[2]) / 2, (cr[1] + cr[3]) / 2 - 14); ctx.lineTo(cr[2], cr[3]); ctx.stroke();
+    });
+    ctx.fillStyle = 'rgba(255,150,60,0.9)';
+    for (var ei = 0; ei < 14; ei++) {
+      var ex = (Math.sin(ei * 71.3) * 0.5 + 0.5) * W;
+      var ey = 430 - ((S.time / 14 + ei * 47) % 210);
+      ctx.beginPath(); ctx.arc(ex, ey, 2.4, 0, Math.PI * 2); ctx.fill();
+    }
+  } else { /* temple torii + lanterns */
+    ctx.fillStyle = 'rgba(160,45,35,0.42)';
+    ctx.fillRect(96, 150, 16, 250); ctx.fillRect(848, 150, 16, 250);
+    ctx.fillRect(56, 124, 848, 18); ctx.fillRect(96, 188, 768, 12);
+    [[210, 300], [750, 300]].forEach(function (ln, li) {
+      var sway = Math.sin(S.time / 600 + li * 2) * 5;
+      ctx.strokeStyle = 'rgba(90,64,32,0.8)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(ln[0], 245); ctx.lineTo(ln[0] + sway, ln[1] - 26); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,190,90,0.95)';
+      ctx.beginPath(); ctx.ellipse(ln[0] + sway, ln[1], 19, 26, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(160,45,35,0.9)'; ctx.font = F(17, 'bold'); ctx.textAlign = 'center';
+      ctx.fillText('紙', ln[0] + sway, ln[1] + 6); ctx.textAlign = 'left';
+    });
+  }
+  ctx.restore();
+}
+function drawBackground() {
+  var arena = currentArena();
+  var g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, arena.sky[0]); g.addColorStop(0.55, arena.sky[1]); g.addColorStop(1, arena.sky[2]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  /* sun / moon disc */
+  ctx.fillStyle = arena.sun;
+  ctx.beginPath(); ctx.arc(480, 150, 62, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(242,223,174,0.35)';
+  ctx.beginPath(); ctx.arc(480, 150, 78, 0, Math.PI * 2); ctx.fill();
+  var par1 = Math.sin(S.time/2400)*10, par2 = Math.sin(S.time/1600)*18, par3 = Math.sin(S.time/1000)*26;
+  ctx.save(); ctx.translate(par1,0);
+  poly([[-60,400],[120,290],[300,400]],'rgba(180,150,95,0.35)',null);
+  poly([[420,400],[620,275],[820,400]],'rgba(180,150,95,0.3)',null);
+  ctx.restore();
+  /* folded paper mountains */
+  ctx.save(); ctx.translate(par2,0);
+  poly([[0, 400], [150, 250], [300, 400]], 'rgba(160,128,74,0.45)', null);
+  poly([[180, 400], [380, 215], [560, 400]], 'rgba(138,109,59,0.4)', null);
+  poly([[520, 400], [720, 235], [900, 400]], 'rgba(160,128,74,0.45)', null);
+  poly([[760, 400], [880, 290], [960, 400]], 'rgba(138,109,59,0.4)', null);
+  ctx.restore();
+  /* snow caps */
+  poly([[352, 252], [380, 215], [408, 252], [392, 244], [380, 256], [366, 244]], 'rgba(247,241,222,0.9)', null);
+  /* distant drifting cranes */
+  ctx.strokeStyle = 'rgba(90,64,32,0.55)'; ctx.lineWidth = 2;
+  for (var i = 0; i < 5; i++) {
+    var cx = ((S.time / 60 + i * 230) % 1100) - 70;
+    var cy = 70 + i * 26 + Math.sin(S.time / 600 + i) * 6;
+    var flap = Math.sin(S.time / 180 + i * 2) * 5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 14, cy + flap); ctx.lineTo(cx, cy); ctx.lineTo(cx + 14, cy + flap);
+    ctx.stroke();
+  }
+  /* tatami ground */
+  ctx.fillStyle = arena.ground; ctx.fillRect(0, GY, W, H - GY);
+  ctx.strokeStyle = 'rgba(138,109,59,0.5)'; ctx.lineWidth = 2;
+  for (var gx = 0; gx <= W; gx += 160) { ctx.beginPath(); ctx.moveTo(gx, GY); ctx.lineTo(gx - 40, H); ctx.stroke(); }
+  ctx.beginPath(); ctx.moveTo(0, GY); ctx.lineTo(W, GY); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, GY + 62); ctx.lineTo(W, GY + 62); ctx.stroke();
+  /* folded clouds drifting */
+  ctx.fillStyle = 'rgba(247,241,222,0.8)';
+  for (var ci = 0; ci < 4; ci++) {
+    var clx = ((S.time / 90 + ci * 300) % 1200) - 120, cly = 56 + ci * 34;
+    poly([[clx, cly], [clx + 46, cly - 16], [clx + 96, cly], [clx + 70, cly + 12], [clx + 24, cly + 12]], 'rgba(247,241,222,0.8)', null);
+  }
+  /* paper grain (seeded, never jumps) */
+  ctx.fillStyle = 'rgba(138,109,59,0.16)';
+  for (var gi = 0; gi < 90; gi++) {
+    var gx2 = (Math.sin(gi * 127.1) * 0.5 + 0.5) * W;
+    var gy2 = (Math.cos(gi * 311.7) * 0.5 + 0.5) * H;
+    ctx.fillRect(gx2, gy2, 2.2, 2.2);
+  }
+  /* bamboo silhouettes at the edges */
+  ctx.strokeStyle = 'rgba(61,107,36,0.5)'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+  [26, 58, 902, 934].forEach(function (bx0, bi) { var bx = bx0 + par3 * (bi<2?1:-1) * 0.4;
+    var sway = Math.sin(S.time / 900 + bi * 1.7) * 7;
+    ctx.beginPath(); ctx.moveTo(bx, 420); ctx.quadraticCurveTo(bx + sway, 260, bx + sway * 1.8, 92); ctx.stroke();
+    ctx.lineWidth = 3;
+    for (var lf = 0; lf < 4; lf++) {
+      var ly = 130 + lf * 62, dir = bx < W / 2 ? 1 : -1;
+      ctx.beginPath(); ctx.moveTo(bx + sway, ly);
+      ctx.quadraticCurveTo(bx + sway + dir * 34, ly - 12, bx + sway + dir * 52, ly + 4); ctx.stroke();
+    }
+    ctx.lineWidth = 7;
+  });
+  /* hanging tournament banners (not in duel: HP bars live there) */
+  if (S.state !== 'duel') [[150, '#c0392b'], [810, '#3d7bd9']].forEach(function (bn) {
+    var wave = Math.sin(S.time / 500 + bn[0]) * 4;
+    ctx.fillStyle = bn[1];
+    ctx.beginPath();
+    ctx.moveTo(bn[0] - 17, 0); ctx.lineTo(bn[0] + 17, 0);
+    ctx.lineTo(bn[0] + 17 + wave, 108); ctx.lineTo(bn[0] + wave, 92); ctx.lineTo(bn[0] - 17 + wave, 108);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(247,241,222,0.92)';
+    ctx.font = F(21, 'bold'); ctx.textAlign = 'center';
+    ctx.fillText('紙', bn[0] + wave / 2, 52);
+    ctx.textAlign = 'left';
+  });
+  /* duel ring */
+  ctx.strokeStyle = 'rgba(192,57,43,0.55)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(W / 2, GY + 18, 400, 40, 0, 0, Math.PI * 2); ctx.stroke();
+  drawArenaProps(arena.prop);
+  var lg = ctx.createRadialGradient(480+Math.sin(S.time/1800)*60, 150, 30, 480, 260, 560);
+  lg.addColorStop(0, 'rgba(255,230,170,0.20)');
+  lg.addColorStop(1, 'rgba(255,246,220,0)');
+  ctx.fillStyle = lg; ctx.fillRect(0,0,W,H);
+  /* warm centre light + vignette */
+  var vg = ctx.createRadialGradient(W / 2, H / 2 - 40, 220, W / 2, H / 2, 640);
+  vg.addColorStop(0, 'rgba(255,246,220,0.10)');
+  vg.addColorStop(1, 'rgba(43,28,14,0.30)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+}
+
+/* --- Origami fighters. Origin at ground, facing right (mirror for rival). --- */
+function drawCraneBody(paper, edge, capColor) {
+  ctx.fillStyle = 'rgba(0,0,0,0.15)';
+  ctx.beginPath(); ctx.ellipse(0, 32, 55, 9, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = edge; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-12, 8); ctx.lineTo(-12, 30); ctx.moveTo(8, 8); ctx.lineTo(8, 30); ctx.stroke();
+  poly([[-30, -18], [-78, 6], [-34, 4]], paper, edge);                       // tail
+  poly([[-42, -6], [-8, -34], [34, -22], [40, 4], [0, 14]], paper, edge);    // body
+  poly([[-20, -26], [6, -58], [26, -24]], paper, edge);                      // wing
+  foldLines([[[-20, -26], [6, -58]], [[-8, -34], [34, -22]]], 'rgba(138,109,59,0.7)');
+  poly([[30, -24], [52, -62], [60, -58], [42, -16]], paper, edge);           // neck
+  poly([[48, -66], [66, -62], [60, -48], [46, -52]], paper, edge);           // head
+  poly([[64, -60], [84, -54], [62, -50]], '#d9a441', edge);                  // beak
+  ctx.fillStyle = '#222';
+  ctx.beginPath(); ctx.arc(56, -58, 2.5, 0, Math.PI * 2); ctx.fill();
+  if (capColor) {
+    ctx.fillStyle = capColor;
+    ctx.beginPath(); ctx.arc(54, -64, 9, Math.PI, 0); ctx.closePath(); ctx.fill();
+  }
+}
+function drawFrogBody() {
+  var paper = '#7fb3e8', edge = '#2c5a8a';
+  ctx.fillStyle = 'rgba(0,0,0,0.15)';
+  ctx.beginPath(); ctx.ellipse(0, 20, 55, 9, 0, 0, Math.PI * 2); ctx.fill();
+  poly([[-30, -10], [-64, 10], [-30, 6]], paper, edge);
+  poly([[-44, -4], [-16, -38], [28, -34], [44, -6], [10, 8]], paper, edge);
+  poly([[34, -6], [54, 14], [40, 16]], paper, edge);
+  foldLines([[[-16, -38], [28, -34]], [[-44, -4], [44, -6]]], 'rgba(44,90,138,0.7)');
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = edge; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(-6, -44, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(16, -44, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#222';
+  ctx.beginPath(); ctx.arc(-4, -44, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(18, -44, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = edge;
+  ctx.beginPath(); ctx.moveTo(30, -22); ctx.quadraticCurveTo(40, -14, 30, -8); ctx.stroke();
+}
+function drawCrabBody() {
+  var paper = '#e88a6d', edge = '#8a3b2c';
+  ctx.fillStyle = 'rgba(0,0,0,0.15)';
+  ctx.beginPath(); ctx.ellipse(0, 24, 62, 9, 0, 0, Math.PI * 2); ctx.fill();
+  /* legs */
+  ctx.strokeStyle = edge; ctx.lineWidth = 3;
+  [[-40, 2, -62, 20], [-24, 8, -40, 26], [24, 8, 40, 26], [40, 2, 60, 18]].forEach(function (l) {
+    ctx.beginPath(); ctx.moveTo(l[0], l[1]); ctx.lineTo(l[2], l[3]); ctx.stroke();
+  });
+  /* claws */
+  poly([[38, -28], [72, -52], [66, -26], [82, -18], [52, -8]], paper, edge);
+  poly([[-38, -24], [-66, -44], [-60, -20], [-74, -12], [-48, -4]], paper, edge);
+  /* shell */
+  poly([[-48, -6], [-34, -40], [0, -50], [34, -40], [48, -6], [20, 8], [-20, 8]], paper, edge);
+  foldLines([[[-34, -40], [34, -40]], [[0, -50], [0, 8]], [[-48, -6], [48, -6]]], 'rgba(138,59,44,0.7)');
+  /* eye stalks */
+  ctx.strokeStyle = edge; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-10, -48); ctx.lineTo(-12, -62); ctx.moveTo(10, -48); ctx.lineTo(12, -62); ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(-12, -64, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(12, -64, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#222';
+  ctx.beginPath(); ctx.arc(-12, -64, 2.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(12, -64, 2.5, 0, Math.PI * 2); ctx.fill();
+}
+function drawFoxBody() {
+  var paper = '#e8a34d', edge = '#8a5a1d';
+  ctx.fillStyle = 'rgba(0,0,0,0.15)';
+  ctx.beginPath(); ctx.ellipse(0, 28, 58, 9, 0, 0, Math.PI * 2); ctx.fill();
+  poly([[-34, -14], [-84, -34], [-70, 8], [-36, 6]], paper, edge);          // big tail
+  poly([[-84, -34], [-70, 8], [-58, -12]], '#f7f1de', edge);                 // tail tip
+  ctx.strokeStyle = edge; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-18, 10); ctx.lineTo(-18, 28); ctx.moveTo(22, 10); ctx.lineTo(22, 28); ctx.stroke();
+  poly([[-40, -8], [-10, -34], [32, -28], [42, 2], [0, 14]], paper, edge);   // body
+  foldLines([[[-10, -34], [32, -28]], [[-40, -8], [42, 2]]], 'rgba(138,90,29,0.7)');
+  poly([[28, -30], [40, -58], [48, -54], [44, -24]], paper, edge);           // ear back
+  poly([[40, -34], [58, -62], [64, -56], [56, -28]], paper, edge);           // ear front
+  poly([[36, -36], [72, -26], [60, -10], [38, -14]], paper, edge);           // head+snout
+  poly([[60, -18], [72, -26], [64, -12]], '#f7f1de', edge);                  // muzzle
+  ctx.fillStyle = '#222';
+  ctx.beginPath(); ctx.arc(52, -28, 2.8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(70, -24, 2.2, 0, Math.PI * 2); ctx.fill();
+}
+function drawDragonBody() {
+  var paper = '#8fce6d', edge = '#3d6b24';
+  ctx.fillStyle = 'rgba(0,0,0,0.15)';
+  ctx.beginPath(); ctx.ellipse(0, 30, 62, 9, 0, 0, Math.PI * 2); ctx.fill();
+  poly([[-36, -10], [-88, 14], [-40, 12]], paper, edge);                     // tail
+  poly([[-88, 14], [-96, -2], [-76, 4]], '#e8a34d', edge);                   // tail flame fold
+  poly([[-16, -30], [-44, -78], [2, -62], [14, -34]], '#b7e39a', edge);      // wing
+  foldLines([[[-16, -30], [2, -62]]], 'rgba(61,107,36,0.7)');
+  ctx.strokeStyle = edge; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-14, 12); ctx.lineTo(-14, 30); ctx.moveTo(24, 12); ctx.lineTo(24, 30); ctx.stroke();
+  poly([[-42, -8], [-8, -38], [36, -30], [44, 4], [0, 16]], paper, edge);    // body
+  poly([[-8, -38], [36, -30], [30, -14], [-2, -20]], '#f2e3a1', edge);       // belly fold
+  poly([[32, -32], [54, -68], [64, -62], [46, -22]], paper, edge);           // neck
+  poly([[50, -72], [78, -64], [70, -48], [48, -54]], paper, edge);           // head
+  poly([[52, -72], [44, -88], [60, -76]], '#e8a34d', edge);                  // horn
+  poly([[70, -58], [88, -54], [70, -48]], '#f7f1de', edge);                  // jaw
+  ctx.fillStyle = '#c0392b';
+  ctx.beginPath(); ctx.arc(62, -62, 3, 0, Math.PI * 2); ctx.fill();
+  /* nostril smoke wisp */
+  ctx.strokeStyle = 'rgba(120,120,120,0.6)'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(84, -58);
+  ctx.quadraticCurveTo(94, -66 + Math.sin(S.time / 300) * 3, 90, -78);
+  ctx.stroke();
+}
+function drawMasterBody() {
+  drawCraneBody('#f3e2ee', '#6b2d5c', '#6b2d5c');
+  /* golden crest + scarf */
+  poly([[44, -70], [30, -92], [52, -76]], '#d9a441', '#8a6d3b');
+  poly([[38, -34], [58, -40], [66, -18], [44, -16]], '#6b2d5c', '#4a1f40');
+}
+var SPECIES_DRAW = { crane: function () {
+    drawCraneBody('#f7f1de', '#8a6d3b', '#c0392b');
+    poly([[34, -30], [56, -36], [62, -14], [40, -12]],
+      (STANCES[S.stance] || STANCES.balanced).color, '#8a6d3b'); /* stance scarf */
+  },
+  frog: drawFrogBody, crab: drawCrabBody, fox: drawFoxBody, dragon: drawDragonBody, master: drawMasterBody };
+
+/* Draw a fighter with anim offsets, crumple-by-damage, scars, glow. */
+function drawFighter(species, x, y, s, mirror, o) {
+  ctx.save();
+  var lift = Math.max(0, GY - y);
+  ctx.fillStyle = 'rgba(43,28,14,' + Math.max(0.08, 0.26 - lift/500) + ')';
+  ctx.beginPath(); ctx.ellipse(x+(o.dx||0), GY+26, Math.max(8, 72*s*(1-lift/700)), Math.max(2,11*s), 0, 0, Math.PI*2); ctx.fill();
+  ctx.globalAlpha = 0.13;
+  ctx.translate(x+(o.dx||0), GY+52); ctx.scale((mirror?-1:1)*s, -s*0.55);
+  SPECIES_DRAW[species]();
+  ctx.restore();
+  if (o.transformed) { ctx.save(); ctx.strokeStyle='rgba(245,197,66,0.85)'; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.ellipse(x+(o.dx||0), y-52*s, 86*s, 92*s, 0, 0, Math.PI*2); ctx.stroke();
+    ctx.font=F(15,'bold'); ctx.fillStyle='#b9770e'; ctx.textAlign='center';
+    ctx.fillText(o.transformed, x+(o.dx||0), y-158*s); ctx.restore(); ctx.textAlign='left'; }
+  ctx.save();
+  ctx.translate(x + (o.dx || 0), y + (o.dy || 0));
+  var crumple = Math.min(1, (o.dmgTaken || 0) / 40);
+  ctx.rotate((o.rot || 0) + crumple * 0.05 * (mirror ? -1 : 1));
+  ctx.scale((mirror ? -1 : 1) * s * (o.scale || 1), s * (o.scale || 1) * (1 - crumple * 0.06));
+  if (o.glow > 0) { ctx.shadowColor = 'rgba(255,180,0,0.95)'; ctx.shadowBlur = 34 * o.glow; }
+  if (o.flash > 0) { ctx.shadowColor = 'rgba(255,60,40,0.9)'; ctx.shadowBlur = 26 * o.flash; }
+  SPECIES_DRAW[species]();
+  ctx.shadowBlur = 0;
+  drawScars(o.dmgTaken || 0, o.seed || 1, o.scarMoves);
+  ctx.restore();
+}
+
+function drawShieldIcon(x, y, s, val) {
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(s, s);
+  ctx.globalAlpha = 0.92;
+  poly([[0, -52], [34, -34], [30, 8], [0, 34], [-30, 8], [-34, -34]], 'rgba(220,235,255,0.92)', '#3d7bd9');
+  ctx.lineWidth = 3; ctx.strokeStyle = '#3d7bd9';
+  ctx.beginPath();
+  ctx.moveTo(0, -52); ctx.lineTo(34, -34); ctx.lineTo(30, 8); ctx.lineTo(0, 34);
+  ctx.lineTo(-30, 8); ctx.lineTo(-34, -34); ctx.closePath(); ctx.stroke();
+  foldLines([[[0, -52], [0, 34]], [[-34, -34], [34, -34]]], 'rgba(61,123,217,0.7)');
+  ctx.fillStyle = '#2c5a8a';
+  ctx.font = F(22, 'bold');
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(String(val), 0, -6);
+  ctx.restore();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+}
+
+function drawHPBar(x, y, w, label, hp, max, shown, color, shield, charged, refolds) {
+  var bh = PORTRAIT ? 36 : 22;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = F(16, 'bold');
+  ctx.fillText(label, x, y - (PORTRAIT ? 12 : 6));
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  roundRect(x, y, w, bh, 6); ctx.fill();
+  var frac = Math.max(0, Math.min(1, shown / max));
+  ctx.fillStyle = color;
+  if (frac > 0) { roundRect(x, y, Math.max(10, w * frac), bh, 6); ctx.fill(); }
+  /* tear notches on the bar */
+  ctx.strokeStyle = 'rgba(58,42,24,0.55)'; ctx.lineWidth = 1.5;
+  for (var i = 1; i < 6; i++) {
+    var nx = x + (w / 6) * i;
+    ctx.beginPath(); ctx.moveTo(nx, y + 2); ctx.lineTo(nx - 3, y + bh - 2); ctx.stroke();
+  }
+  ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 2;
+  roundRect(x, y, w, bh, 6); ctx.stroke();
+  ctx.font = F(14, 'bold');
+  ctx.textAlign = 'center';
+  ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(58,42,24,0.85)';
+  ctx.strokeText(Math.ceil(hp) + ' / ' + max, x + w / 2, y + bh / 2 + 7);
+  ctx.fillStyle = '#fff';
+  ctx.fillText(Math.ceil(hp) + ' / ' + max, x + w / 2, y + bh / 2 + 7);
+  ctx.textAlign = 'left';
+  var tag = '';
+  if (shield > 0) tag += 'SHIELD ' + shield + '   ';
+  if (charged) tag += 'CHARGED!   ';
+  tag += 'Refolds ' + refolds;
+  ctx.fillStyle = charged ? '#8a5a00' : '#2c5a8a';
+  ctx.font = F(13.5, 'bold');
+  ctx.fillText(tag, x, y + bh + (PORTRAIT ? 30 : 18));
+}
+
+/* Telegraph bubble: the rival's next move, readable at a glance. */
+function drawTelegraph(x, y, move, t) {
+  var pop = (t < 220 ? 0.6 + 0.4 * (t / 220) : 1) * (PORTRAIT ? 1.45 : 1);
+  var pulse = 1 + Math.sin(S.time / 220) * 0.03;
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(pop * pulse, pop * pulse);
+  ctx.fillStyle = 'rgba(247,241,222,0.96)';
+  ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 3;
+  roundRect(-86, -34, 172, 62, 14); ctx.fill(); ctx.stroke();
+  poly([[-12, 28], [10, 28], [-2, 48]], 'rgba(247,241,222,0.96)', '#c0392b');
+  /* move icon */
+  ctx.save(); ctx.translate(-56, -3);
+  if (move === 'peck') poly([[-14, -8], [18, 0], [-14, 8]], '#d9a441', '#8a6d3b');
+  else if (move === 'cut') {
+    ctx.strokeStyle = '#555'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(-14, -14); ctx.lineTo(14, 14); ctx.moveTo(-14, 14); ctx.lineTo(14, -14); ctx.stroke();
+    ctx.fillStyle = '#c0392b';
+    ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill();
+  } else if (move === 'shield') {
+    poly([[0, -16], [13, -9], [11, 6], [0, 16], [-11, 6], [-13, -9]], 'rgba(190,220,255,0.95)', '#3d7bd9');
+  } else if (move === 'fold') {
+    poly([[0, -16], [13, 0], [0, 16], [-13, 0]], '#f5c542', '#8a6d3b');
+    foldLines([[[0, -16], [0, 16]]], 'rgba(138,109,59,0.8)');
+  } else if (move === 'refold') {
+    ctx.fillStyle = '#1e8449';
+    ctx.fillRect(-4, -15, 8, 30); ctx.fillRect(-15, -4, 30, 8);
+  }
+  ctx.restore();
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = 'bold 19px Georgia, serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(MOVE_LABEL[move] + '!', 18, -12);
+  ctx.font = '12.5px Georgia, serif';
+  ctx.fillStyle = '#7b241c';
+  /* Counter hint only in duel 1 — after that, read it yourself. */
+  if (S.duel && S.duel.tier === 0) ctx.fillText('counter: ' + MOVE_LABEL[COUNTER[move]], 18, 12);
+  else ctx.fillText('answer with the counter!', 18, 12);
+  ctx.restore();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+}
+
+function drawLog() {
+  ctx.fillStyle = 'rgba(58,42,24,0.16)';
+  roundRect(36, GY + 46, PORTRAIT ? 888 : 600, PORTRAIT ? 180 : 80, 8); ctx.fill();
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = F(15, '');
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  var lines = S.log.slice(-3);
+  for (var i = 0; i < lines.length; i++)
+    ctx.fillText(lines[i], 52, GY + (PORTRAIT ? 92 : 72) + i * (PORTRAIT ? 38 : 22));
+  var d = S.duel;
+  ctx.textAlign = 'right';
+  if (d && d.combo >= 2) {
+    ctx.fillStyle = d.combo >= 3 ? '#c0392b' : '#8a5a00';
+    ctx.font = F(20, 'bold');
+    ctx.fillText((d.combo >= 3 ? 'FOLD FRENZY ' : 'COMBO ') + '×' + d.combo, 924, GY + 72);
+  }
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = F(13.5, '');
+  if (!PORTRAIT) ctx.fillText('1 Peck · 2 Cut · 3 Shield · 4 Fold · 5 Refold', 924, GY + 98);
+  ctx.textAlign = 'left';
+}
+
+/* Animation offsets for the current event. */
+function animFor(actor) {
+  var cur = S.anims[0];
+  var o = { dx: 0, dy: 0, scale: 1, glow: 0, flash: 0, rot: 0 };
+  if (!cur || !cur.started) return o;
+  var e = cur.ev, p = Math.min(1, cur.t / cur.dur);
+  var dir = actor === 'player' ? 1 : -1;
+  if (e.actor === actor) {
+    if (e.move === 'peck') { o.dx = dir * Math.sin(Math.PI * p) * 300; o.rot = dir * Math.sin(Math.PI * p) * 0.12; }
+    else if (e.move === 'cut') { o.dx = dir * Math.sin(Math.PI * p) * 240; o.rot = -dir * Math.sin(Math.PI * p) * 0.3; }
+    else if (e.move === 'fold') { o.scale = 1 + 0.14 * Math.sin(Math.PI * p); o.glow = Math.sin(Math.PI * p); }
+    else if (e.move === 'refold') { o.scale = 1 + 0.08 * Math.sin(Math.PI * p); o.dy = -Math.sin(Math.PI * p) * 16; }
+    else if (e.move === 'shield') { o.scale = 1 + 0.05 * Math.sin(Math.PI * p); }
+  } else if (e.dealt > 0) {
+    /* victim recoils + flashes when the hit lands (mid-anim) */
+    var hit = Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (p - 0.28) / 0.5))));
+    o.dx = dir * hit * 34; o.flash = hit; o.rot = dir * hit * 0.09;
+  }
+  return o;
+}
+function slashArc() {
+  var cur = S.anims[0];
+  if (!cur || !cur.started || cur.ev.move !== 'cut') return;
+  var p = Math.min(1, cur.t / cur.dur);
+  if (p < 0.3 || p > 0.85) return;
+  var dir = cur.ev.actor === 'player' ? 1 : -1;
+  var cx = cur.ev.actor === 'player' ? 560 : 400;
+  ctx.save();
+  ctx.globalAlpha = 0.85 * (1 - Math.abs(p - 0.57) / 0.3);
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(cx, GY - 70, 120, dir > 0 ? -1.9 + p * 2.4 : Math.PI + 1.9 - p * 2.4,
+          dir > 0 ? -1.2 + p * 2.4 : Math.PI + 1.2 - p * 2.4, dir < 0);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(192,57,43,0.8)'; ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(cx, GY - 70, 104, dir > 0 ? -1.9 + p * 2.4 : Math.PI + 1.9 - p * 2.4,
+          dir > 0 ? -1.2 + p * 2.4 : Math.PI + 1.2 - p * 2.4, dir < 0);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSpeedLines() {
+  var cur = S.anims[0];
+  if (!cur || !cur.started || (cur.ev.move !== 'peck' && cur.ev.move !== 'cut')) return;
+  var p = Math.min(1, cur.t / cur.dur);
+  if (p < 0.15 || p > 0.75) return;
+  var dir = cur.ev.actor === 'player' ? 1 : -1;
+  var cx = cur.ev.actor === 'player' ? 250 + Math.sin(Math.PI * p) * 300 : 710 - Math.sin(Math.PI * p) * 300;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineCap = 'round';
+  for (var i = 0; i < 7; i++) {
+    var ly = GY - 132 + i * 17 + Math.sin(i * 7.3) * 6;
+    var len = 60 + (i % 3) * 34;
+    ctx.lineWidth = 2 + (i % 3);
+    ctx.beginPath();
+    ctx.moveTo(cx - dir * 40, ly);
+    ctx.lineTo(cx - dir * (40 + len), ly);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+/* Counter-window timer bar: PERFECT zone marked, drains to red. */
+function drawTimerBar() {
+  if (S.state !== 'duel' || !S.duel || S.duel.over || S.busy) return;
+  var x = PORTRAIT ? 130 : 330, y = PORTRAIT ? 292 : 100, w = PORTRAIT ? 660 : 300, h = PORTRAIT ? 26 : 15;
+  var frac = S.timedOut ? 0 : Math.max(0, S.timerLeft / S.timerTotal);
+  ctx.fillStyle = 'rgba(58,42,24,0.85)';
+  roundRect(x - 4, y - 20, w + 8, h + 27, 8); ctx.fill();
+  ctx.fillStyle = S.timedOut ? '#e5989b' : '#ffe9a8';
+  ctx.font = F(12.5, 'bold'); ctx.textAlign = 'center';
+  ctx.fillText(S.timedOut ? 'TOO SLOW — counter bonus lost!' :
+    (frac >= 0.66 ? 'COUNTER WINDOW — PERFECT zone!' : 'COUNTER WINDOW'), W / 2, y - 6);
+  ctx.fillStyle = 'rgba(247,241,222,0.25)';
+  roundRect(x, y, w, h, 7); ctx.fill();
+  if (frac > 0) {
+    ctx.fillStyle = frac >= 0.66 ? '#f5c542' : (frac >= 0.33 ? '#e67e22' : '#c0392b');
+    roundRect(x, y, Math.max(12, w * frac), h, 7); ctx.fill();
+  }
+  /* PERFECT / FAST zone ticks */
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2;
+  [0.66, 0.33].forEach(function (z) {
+    ctx.beginPath(); ctx.moveTo(x + w * z, y - 2); ctx.lineTo(x + w * z, y + h + 2); ctx.stroke();
+  });
+  /* zone labels + live countdown number */
+  ctx.font = F(11, 'bold'); ctx.textAlign = 'center';
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(247,241,222,0.85)';
+  ctx.strokeText(PORTRAIT ? '★' : 'PERFECT', x + w * 0.83, y + h - 3);
+  if (!PORTRAIT) ctx.strokeText('FAST', x + w * 0.495, y + h - 3);
+  ctx.fillStyle = '#3a2a18';
+  ctx.fillText(PORTRAIT ? '★' : 'PERFECT', x + w * 0.83, y + h - 3);
+  if (!PORTRAIT) ctx.fillText('FAST', x + w * 0.495, y + h - 3);
+  ctx.font = F(20, 'bold');
+  ctx.fillStyle = frac >= 0.66 ? '#b9770e' : (frac >= 0.33 ? '#e67e22' : '#c0392b');
+  ctx.fillText(S.timedOut ? '0.0' : (S.timerLeft / 1000).toFixed(1), x + w + 34, y + h - 1);
+  ctx.textAlign = 'left';
+}
+function drawQTE() {
+  if (!S.qte) return;
+  var q = S.qte, frac = Math.max(0, q.left / q.total);
+  var pulse = 1 + Math.sin(S.time / 70) * 0.09;
+  ctx.save();
+  ctx.translate(250, GY - 100); ctx.scale(pulse, pulse);
+  ctx.strokeStyle = '#f5c542'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(0, 0, 74, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(58,42,24,0.7)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, 0, 86, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#3a2a18'; ctx.textAlign = 'center';
+  ctx.font = F(25, 'bold');
+  ctx.fillText('MASH!', 0, -6);
+  ctx.font = F(16, 'bold');
+  ctx.fillText('SPACE / TAP', 0, 18);
+  ctx.font = F(20, 'bold'); ctx.fillStyle = '#b9770e';
+  ctx.fillText('+' + Math.min(S.duel.qteCap || 3, Math.floor(q.hits / 3)) + '  (' + q.hits + ' taps)', 0, 46);
+  ctx.restore();
+  ctx.textAlign = 'left';
+}
+
+function drawCrowd() {
+  var excited = S.duel && (S.duel.combo >= 3 || S.finalBlow);
+  ctx.save();
+  for (var i = 0; i < 22; i++) {
+    var cx = 26 + i * 43;
+    var bounce = excited ? Math.abs(Math.sin(S.time / 130 + i * 1.3)) * 13
+      : Math.sin(S.time / 700 + i) * 2.5;
+    ctx.fillStyle = ['rgba(90,64,32,0.75)', 'rgba(160,45,35,0.7)', 'rgba(61,90,140,0.7)'][i % 3];
+    ctx.beginPath(); ctx.arc(cx, H - 4 - bounce, 13, Math.PI, 0); ctx.fill(); /* paper head */
+    poly([[cx - 6, H - 16 - bounce], [cx, H - 32 - bounce], [cx + 6, H - 16 - bounce]],
+      'rgba(247,241,222,0.85)', null); /* folded hat */
+  }
+  ctx.restore();
+}
+function drawTaunt() {
+  if (!S.taunt) return;
+  var a = S.taunt.t < 200 ? S.taunt.t / 200 : (S.taunt.t > S.taunt.dur - 400 ? (S.taunt.dur - S.taunt.t) / 400 : 1);
+  ctx.save(); ctx.globalAlpha = Math.max(0, a);
+  ctx.font = F(16, 'bold');
+  var w = Math.min(560, 30 + S.taunt.text.length * (PORTRAIT ? 15 : 8.6));
+  ctx.fillStyle = 'rgba(58,42,24,0.92)';
+  var ty = PORTRAIT ? 356 : GY + 2;
+  roundRect(W / 2 - w / 2, ty, w, PORTRAIT ? 56 : 38, 12); ctx.fill();
+  ctx.fillStyle = '#ffe9a8'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(S.taunt.text, W / 2, ty + (PORTRAIT ? 28 : 19));
+  ctx.restore(); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+}
+function drawDuel() {
+  var d = S.duel, opp = OPPONENTS[d.tier];
+  if (PORTRAIT) {
+    drawHPBar(36, 56, 888, 'CRANE — YOU · ' + STANCES[S.stance].label.toUpperCase(), d.php, d.pmax, S.hpShown.p, '#c0392b', d.pshield, d.pcharge, d.prefolds);
+    drawHPBar(36, 178, 888, opp.name + ' — ' + opp.title.toUpperCase(), d.rhp, d.rmax, S.hpShown.r, '#3d7bd9', d.rshield, d.rcharge, d.rrefolds);
+  } else {
+    drawHPBar(36, 34, 350, 'CRANE — YOU', d.php, d.pmax, S.hpShown.p, '#c0392b', d.pshield, d.pcharge, d.prefolds);
+    drawHPBar(574, 34, 350, opp.name + ' — ' + opp.title.toUpperCase(), d.rhp, d.rmax, S.hpShown.r, '#3d7bd9', d.rshield, d.rcharge, d.rrefolds);
+  }
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = F(17, 'bold');
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  if (!PORTRAIT) ctx.fillText('DUEL ' + (d.tier + 1) + ' / 5' + (S.ngPlus ? ' NG+' : ''), W / 2, 40);
+  ctx.font = F(14, '');
+  if (!PORTRAIT) ctx.fillText('Turn ' + d.turn, W / 2, 62);
+  ctx.textAlign = 'left';
+
+  var bobP = Math.sin(S.time / 350) * 6;
+  var bobR = Math.sin(S.time / 350 + 2) * 6;
+  /* breathing + paper flutter; rival leans in as the window closes */
+  var breatheP = 1 + Math.sin(S.time / 480) * 0.022;
+  var breatheR = 1 + Math.sin(S.time / 480 + 2) * 0.022;
+  var lean = (!S.busy && !S.timedOut) ? (1 - S.timerLeft / S.timerTotal) * 26 : 0;
+  /* rival fold-flash while telegraphing */
+  var teleScale = 1;
+  if (!S.busy && S.telegraphT < 500) teleScale = 1 + Math.sin((S.telegraphT / 500) * Math.PI) * 0.07;
+  var oP = animFor('player'), oR = animFor('rival');
+  oP.dmgTaken = d.pmax - d.php; oP.seed = 3; oP.scarMoves = d.scarsP; if (d.transformedP) oP.transformed='PHOENIX CRANE';
+  oR.dmgTaken = d.rmax - d.rhp; oR.seed = 11 + d.tier * 5; oR.scarMoves = d.scarsR; if (d.transformedR) oR.transformed='SECOND FOLD';
+  oR.scale *= teleScale * breatheR;
+  oP.scale *= breatheP;
+  oP.rot += Math.sin(S.time / 620) * 0.018;
+  oR.rot -= Math.sin(S.time / 620 + 2) * 0.018;
+  if (!S.busy) oR.dx -= lean;
+  var scale = (opp.species === 'master' ? 1.38 : 1.2) * (PORTRAIT ? 1.35 : 1);
+  drawFighter('crane', 250, GY - 2 + bobP, 1.2 * (PORTRAIT ? 1.35 : 1), false, oP);
+  drawFighter(opp.species, 710, GY - 2 + bobR, scale, true, oR);
+  if (d.pshield > 0) drawShieldIcon(250 + 108, GY - 70 + bobP, 0.9, d.pshield);
+  if (d.rshield > 0) drawShieldIcon(710 - 108, GY - 70 + bobR, 0.9, d.rshield);
+  if (d.adaptedTo && !S.busy) {
+    ctx.font = F(14, 'bold'); ctx.fillStyle = '#7d3c98'; ctx.textAlign = 'center';
+    ctx.fillText('⚠ ' + opp.name + ' reads your ' + MOVE_LABEL[d.adaptedTo] + ' habit!', W / 2, PORTRAIT ? 660 : 92);
+    ctx.textAlign = 'left';
+  }
+  ctx.fillStyle='rgba(58,42,24,0.85)'; roundRect(PORTRAIT?230:380, PORTRAIT?636:162, 200, 30, 8); ctx.fill();
+  ctx.fillStyle = d.crowd>=75 ? '#f5c542' : '#d9a441';
+  if (d.crowd>0) { roundRect(PORTRAIT?234:384, PORTRAIT?652:178, 192*Math.min(1,d.crowd/100), 10, 5); ctx.fill(); }
+  ctx.font=F(11,'bold'); ctx.fillStyle='#ffe9a8'; ctx.textAlign='center';
+  ctx.fillText(d.crowd>=75?'CROWD CHANTING!':'CROWD', PORTRAIT?330:480, PORTRAIT?648:174);
+  ctx.textAlign='left';
+  if (d.weather==='gust' && !S.busy) { ctx.font=F(15,'bold'); ctx.fillStyle='#3d7bd9'; ctx.textAlign='center';
+    ctx.fillText('≋ PAPER GUST — Cut +1 ≋', PORTRAIT?W/2:250, PORTRAIT?700:172); ctx.textAlign='left'; }
+  if (d.combo>=5 && !S.busy && !d.over) { ctx.font=F(15,'bold'); ctx.fillStyle='#b9770e'; ctx.textAlign='center';
+    ctx.fillStyle='rgba(58,42,24,0.88)'; roundRect(230,PORTRAIT?712:376,500,30,8); ctx.fill(); ctx.fillStyle='#ffe9a8';
+    ctx.fillText('FINISHER READY: '+S.finisherChoice.toUpperCase()+' — F switches tear/heal/stun', W/2, PORTRAIT?734:396); ctx.textAlign='left'; }
+  slashArc();
+  drawSpeedLines();
+  if (!S.busy && !d.over) drawTelegraph(700, PORTRAIT ? 470 : 168, d.intentShown, S.telegraphT);
+  drawParticles();
+  drawTimerBar();
+  drawQTE();
+  drawCrowd();
+  drawLog();
+  drawTaunt();
+  if (d.tier === 0 && !S.busy && !d.over && d.turn <= 4) {
+    ctx.fillStyle = 'rgba(58,42,24,0.88)';
+    roundRect(28, PORTRAIT ? 560 : 136, PORTRAIT ? 904 : 452, PORTRAIT ? 60 : 42, 10); ctx.fill();
+    ctx.fillStyle = '#ffe9a8';
+    ctx.font = F(16.5, 'bold');
+    ctx.textAlign = 'center';
+    ctx.fillText('PIP will ' + MOVE_LABEL[d.intentShown] + ' — tap the glowing ' +
+      MOVE_LABEL[COUNTER[d.intentShown]] + '!', PORTRAIT ? 480 : 254, PORTRAIT ? 600 : 163);
+    ctx.textAlign = 'left';
+  }
+  drawFloaters();
+}
+
+function panel(x, y, w, h) {
+  ctx.fillStyle = 'rgba(247,241,222,0.96)';
+  roundRect(x, y, w, h, 14); ctx.fill();
+  ctx.strokeStyle = '#8a6d3b'; ctx.lineWidth = 3;
+  roundRect(x, y, w, h, 14); ctx.stroke();
+  ctx.save(); ctx.strokeStyle='rgba(58,42,24,0.85)'; ctx.lineCap='round';
+  [[x+8,y,x+w-8,y],[x+w,y+8,x+w,y+h-8],[x+w-8,y+h,x+8,y+h],[x,y+h-8,x,y+8]].forEach(function(e,i){
+    ctx.lineWidth = 5 - (i%2);
+    ctx.beginPath(); ctx.moveTo(e[0],e[1]);
+    ctx.quadraticCurveTo((e[0]+e[2])/2 + Math.sin(i*7)*3, (e[1]+e[3])/2 + Math.cos(i*5)*3, e[2], e[3]); ctx.stroke();
+    ctx.lineWidth = 1.6; ctx.strokeStyle='rgba(58,42,24,0.45)';
+    ctx.beginPath(); ctx.moveTo(e[0]+4,e[1]+4); ctx.lineTo(e[2]-4,e[3]-4); ctx.stroke();
+    ctx.strokeStyle='rgba(58,42,24,0.85)';
+  });
+  ctx.restore();
+}
+
+function drawTitle() {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  /* torn-paper title: layered offset shadows + red seal stamp */
+  ctx.font = F(78, 'bold');
+  ctx.fillStyle = 'rgba(192,57,43,0.55)';
+  ctx.fillText('PAPER CUT', W / 2 + 4, 116);
+  ctx.fillStyle = 'rgba(247,241,222,0.9)';
+  ctx.fillText('PAPER CUT', W / 2 - 3, 109);
+  ctx.fillStyle = '#3a2a18';
+  ctx.fillText('PAPER CUT', W / 2, 112);
+  ctx.save();
+  ctx.translate(742, 84); ctx.rotate(0.14);
+  ctx.fillStyle = '#c0392b'; roundRect(-27, -27, 54, 54, 7); ctx.fill();
+  ctx.fillStyle = '#f7f1de'; ctx.font = F(30, 'bold');
+  ctx.fillText('紙', 0, 11);
+  ctx.restore();
+  if (S.titleTear > 0) { ctx.save(); ctx.strokeStyle='rgba(58,42,24,0.8)'; ctx.lineWidth=2; ctx.setLineDash([6,4]);
+    ctx.beginPath(); ctx.moveTo(W/2-190, 96); ctx.lineTo(W/2+190, 96 + S.titleTear*3); ctx.stroke(); ctx.restore();
+    ctx.font=F(15,'bold'); ctx.fillStyle='#c0392b'; ctx.textAlign='center';
+    ctx.fillText('✂ torn x'+S.titleTear+(S.titleTear>=5?' — GRAND TEARER!':''), W/2, 196); }
+  var flyX = ((S.time/14) % 1250) - 140, flyY = 62 + Math.sin(S.time/420)*22;
+  drawFighter('crane', flyX, flyY+70, 0.55, false, {dmgTaken:0, seed:7, rot:Math.sin(S.time/300)*0.08});
+  ctx.font = F(30, '', 'italic');
+  ctx.fillStyle = '#3a2a18';
+  ctx.fillText('— Origami Duel —', W / 2, 152);
+  ctx.font = F(16, 'bold'); ctx.fillStyle = '#7b241c';
+  ctx.fillText('Counter FAST. Mash the fold. Tear them apart.', W / 2, 182);
+  var tBob = Math.sin(S.time / 340) * 8;
+  drawFighter('crane', 300, 348 + tBob, 1, false,
+    { dmgTaken: 0, seed: 3, rot: Math.sin(S.time / 620) * 0.03, scale: 1 + Math.sin(S.time / 480) * 0.02 });
+  drawFighter('master', 660, 348 - tBob, 1.1, true,
+    { dmgTaken: 0, seed: 31, rot: -Math.sin(S.time / 620 + 2) * 0.03, scale: 1 + Math.sin(S.time / 480 + 2) * 0.02 });
+  /* VS spark between them */
+  ctx.font = F(34, 'bold'); ctx.fillStyle = '#c0392b';
+  ctx.fillText('VS', W / 2, 318 + Math.sin(S.time / 260) * 4);
+  ctx.font = F(18, '');
+  ctx.fillStyle = '#3a2a18';
+  ctx.fillText('Five origami masters. Read each telegraph, answer with the counter,', W / 2, 428);
+  ctx.fillText('and tear their paper bodies apart — before yours tears first.', W / 2, 454);
+  ctx.font = F(20, 'bold');
+  if (Math.floor(S.time / 550) % 2 === 0) ctx.fillText('Press ENTER — duel PIP right now!', W / 2, 502);
+  ctx.font = F(15, '');
+  ctx.fillText('H how to · T tear title · D daily '+(S.daily?'ON '+S.dailySeed:'OFF')+' · 1/2/3 stance: ' + STANCES[S.stance].label +
+    (unlocked() ? ' · N — New Game+ ' + (S.ngPlus ? 'ON' : 'OFF') : ''), W / 2, 528);
+  ctx.font = F(13, ''); ctx.fillStyle = '#3a2a18';
+  ctx.fillText('Mastery: ' + MOVES.map(function(m){return MOVE_LABEL[m]+' Lv'+Math.min(2,Math.floor((RECORDS.mastery[m]||0)/10));}).join(' · '), W/2, 214);
+  if (RECORDS.bestScore > 0) {
+    ctx.font = F(14, '');
+    ctx.fillText('Best score ' + RECORDS.bestScore + ' · Best combo x' + RECORDS.bestCombo +
+      ' · Championships ' + RECORDS.championWins, W / 2, 478);
+  }
+  ctx.textAlign = 'left';
+  drawParticles();
+}
+
+function drawHowto() {
+  panel(110, 12, 740, 516);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = F(34, 'bold');
+  ctx.fillText('How to Play', W / 2, 84);
+  ctx.font = F(16, '');
+  ctx.textAlign = 'left';
+  var lines = [
+    'Each turn the rival TELEGRAPHS its next move. Answer with the counter:',
+    '',
+    '  Rival Pecks      →  Paper Shield   (perfect block, reflect 3)',
+    '  Rival Scissor Cut →  Crane Peck    (outrange it, half damage)',
+    '  Rival Shields    →  Power Fold     (charge safely, smash through)',
+    '  Rival Power Folds →  Scissor Cut   (interrupt + bonus tear)',
+    '  Rival Refolds    →  Peck or Cut    (punish the heal, +3)',
+    '',
+    'Counters build your COMBO. At ×3, FOLD FRENZY adds +2 damage.',
+    'The COUNTER WINDOW bar drains — answer in the gold PERFECT zone',
+    'for +1 damage and +1 combo. Too slow = no counter bonus at all!',
+    'Power Fold starts a MASH QTE: hammer SPACE / tap to fold harder',
+    '(+1 strike damage per 3 taps, max +3).',
+    'Taking an unblocked tear breaks the combo. Every hit rips paper',
+    'chunks off the body — scars stay for the whole duel.',
+    'Refold heals 6 (twice per duel) but strikes hurt +2 while refolding.',
+    'Win all 5 duels to become Grand Folder. You heal 10 between duels.',
+    'Beware: Vex, Ember and Master Kami sometimes FEINT their telegraph.',
+    'Pick a STANCE on the title (1/2/3): Aggressive +1 tear but take +1,',
+    'Balanced classic, Defensive shield 10 + reflect +2. Rivals READ your',
+    'habits — vary your moves! Land the FINAL BLOW: PAPER CUT!',
+    'Become champion to unlock DOUBLE FOLD (mash +5) and NEW GAME+.',
+    'NEW: at low HP you refold into PHOENIX CRANE (Peck +2); rivals',
+    'SECOND-FOLD at 30% HP. PAPER GUSTS every 3rd turn: Cut +1.',
+    'Find each rival WEAKNESS (+2 first hit). Move MASTERY levels up.',
+    'Pick a CHARM between duels. Combo x5 arms a FINISHER (F switches',
+    'tear/heal/stun). PERFECT shield = PERFECT PARRY. Fill the CROWD',
+    'meter for a chant. D = Daily Challenge seed. T tears the title!'
+  ];
+  lines.forEach(function (ln, i) { ctx.fillText(ln, 142, 104 + i * 15.5); });
+  ctx.textAlign = 'center';
+  ctx.font = F(18, 'bold');
+  ctx.fillText('ENTER / click — back', W / 2, 508);
+  ctx.textAlign = 'left';
+}
+
+function drawLadder() {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = F(40, 'bold');
+  ctx.fillText('THE TOURNAMENT LADDER', W / 2, 74);
+  ctx.font = F(17, '');
+  ctx.fillText('Your HP: ' + S.playerHP + ' / ' + PLAYER_MAX_HP + '   ·   heal ' + HEAL_BETWEEN + ' after each win', W / 2, 104);
+  OPPONENTS.forEach(function (opp, i) {
+    var x = 108 + i * 186, y = 330;
+    var beaten = i < S.tier, current = i === S.tier;
+    ctx.save();
+    if (beaten) ctx.globalAlpha = 0.45;
+    if (current) {
+      ctx.fillStyle = 'rgba(192,57,43,0.14)';
+      roundRect(x - 82, 150, 164, 300, 14); ctx.fill();
+      ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 3;
+      roundRect(x - 82, 150, 164, 300, 14); ctx.stroke();
+    }
+    drawFighter(opp.species, x, y, 0.82, true, { dmgTaken: beaten ? 30 : 0, seed: 11 + i * 5 });
+    ctx.fillStyle = '#3a2a18';
+    ctx.font = F(19, 'bold');
+    ctx.fillText(opp.name, x, 392);
+    ctx.font = F(14, '', 'italic');
+    ctx.fillText(opp.title, x, 414);
+    ctx.font = F(14, '');
+    ctx.fillText('HP ' + opp.hp, x, 436);
+    if (beaten) { ctx.font = F(17, 'bold'); ctx.fillStyle = '#1e8449'; ctx.fillText('TORN ✓', x, 182); }
+    if (current) { ctx.font = F(17, 'bold'); ctx.fillStyle = '#c0392b'; ctx.fillText('NEXT DUEL', x, 182); }
+    ctx.restore();
+  });
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = F(16, '');
+  ctx.fillText(OPPONENTS[S.tier].intro, W / 2, 482);
+  ctx.font = F(19, 'bold');
+  if (Math.floor(S.time / 550) % 2 === 0) ctx.fillText('Press ENTER to duel ' + OPPONENTS[S.tier].name, W / 2, 518);
+  ctx.textAlign = 'left';
+  drawParticles();
+}
+
+function drawBetween() {
+  var beaten = OPPONENTS[S.tier], next = OPPONENTS[S.tier + 1];
+  var hop = Math.abs(Math.sin(S.time / 300)) * 26; /* victory hops */
+  drawFighter('crane', 300, 360 - hop, 1.05, false,
+    { dmgTaken: PLAYER_MAX_HP - S.playerHP, seed: 3, rot: Math.sin(S.time / 300) * 0.06 });
+  ctx.save(); ctx.globalAlpha = 0.55;
+  drawFighter(beaten.species, 660, 388, 0.95, true, { dmgTaken: 45, seed: 11 + S.tier * 5, rot: 0.62 });
+  ctx.restore();
+  panel(230, 84, 500, 168);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = F(36, 'bold');
+  ctx.fillText(beaten.name + ' IS TORN!', W / 2, 140);
+  ctx.font = F(18, '');
+  ctx.fillText('You refold your wounds: HP ' + S.playerHP + ' / ' + PLAYER_MAX_HP, W / 2, 178);
+  ctx.fillText('Next: ' + next.name + ' ' + next.title + ' (HP ' + next.hp + ')', W / 2, 208);
+  panel(120, 268, 720, 118);
+  ctx.fillStyle = '#3a2a18'; ctx.font = F(19, 'bold');
+  ctx.fillText(S.charmPicked ? 'Charm: ' + CHARMS[S.charm].label + ' — ' + CHARMS[S.charm].desc : 'Choose a CHARM (keys 1 / 2 / 3):', W/2, 300);
+  ctx.font = F(16, '');
+  ['feather','ink','silk'].forEach(function(cn,i){
+    ctx.fillStyle = (S.charm===cn) ? '#c0392b' : '#3a2a18';
+    ctx.fillText((i+1)+' · '+CHARMS[cn].label, 240+i*240, 334);
+    ctx.font = F(12.5, ''); ctx.fillText(CHARMS[cn].desc, 240+i*240, 358); ctx.font = F(16, '');
+  });
+  ctx.fillStyle = '#3a2a18'; ctx.font = F(19, 'bold');
+  ctx.fillText('ENTER — next duel', W / 2, 486);
+  ctx.textAlign = 'left';
+  drawParticles();
+}
+
+function drawChampion() {
+  drawFighter('crane', W / 2, 434 - Math.abs(Math.sin(S.time / 340)) * 12, 1.15, false,
+    { dmgTaken: PLAYER_MAX_HP - S.playerHP, seed: 3, glow: 0.7 + Math.sin(S.time / 300) * 0.3, rot: Math.sin(S.time / 340) * 0.05 });
+  panel(200, 44, 560, 262);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = F(42, 'bold');
+  ctx.fillText('GRAND FOLDER!', W / 2, 118);
+  ctx.font = F(18, '');
+  ctx.fillText('Master Kami folds before you. The tournament is yours, crane.', W / 2, 154);
+  ctx.font = F(16, '');
+  ctx.fillText('Counters landed: ' + S.stats.counters + '   ·   Best combo: ×' + S.stats.bestCombo, W / 2, 192);
+  ctx.fillText('Paper torn from rivals: ' + S.stats.tears + '   ·   Duels: ' + S.stats.duels, W / 2, 220);
+  ctx.font = F(30, 'bold');
+  ctx.fillStyle = '#c0392b';
+  ctx.fillText('GRADE ' + runGrade() + '  ·  SCORE ' + runScore(), W / 2, 262);
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = F(14, '');
+  ctx.fillText('Best score ' + RECORDS.bestScore + ' · Fastest ladder ' + RECORDS.fastestTurns +
+    ' turns · Championships ' + RECORDS.championWins, W / 2, 288);
+  ctx.font = F(19, 'bold');
+  ctx.fillText('ENTER — one more run!  ·  N — New Game+  ·  Copy Score', W / 2, 486);
+  ctx.font = F(15, ''); ctx.fillStyle = '#7b241c';
+  ctx.fillText('UNLOCKED: Double Fold (QTE +5) + New Game+ ladder (1.5x score) · ' + gradeChase(), W / 2, 514);
+  ctx.textAlign = 'left';
+  drawParticles();
+}
+
+function drawGameover() {
+  var opp = OPPONENTS[S.tier];
+  ctx.save(); ctx.globalAlpha = 0.6;
+  drawFighter('crane', 300, 402, 1.05, false, { dmgTaken: 45, seed: 3, rot: -0.58 });
+  ctx.restore();
+  drawFighter(opp.species, 660, 360 - Math.abs(Math.sin(S.time / 360)) * 14, 1.1, true,
+    { dmgTaken: 12, seed: 11 + S.tier * 5, rot: -Math.sin(S.time / 360) * 0.05 });
+  panel(210, 64, 540, 228);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = F(40, 'bold');
+  ctx.fillText('YOUR PAPER TORE', W / 2, 136);
+  ctx.font = F(18, '');
+  ctx.fillText(opp.name + ' ' + opp.title + ' wins duel ' + (S.tier + 1) + ' of 5.', W / 2, 174);
+  ctx.font = F(16, '');
+  ctx.fillText('Counters landed: ' + S.stats.counters + '   ·   Best combo: ×' + S.stats.bestCombo, W / 2, 208);
+  ctx.fillText('Refold and retry this duel at full HP — the ladder remembers your wins.', W / 2, 238);
+  ctx.font = F(24, 'bold');
+  ctx.fillStyle = '#c0392b';
+  ctx.fillText('GRADE ' + runGrade() + '  ·  SCORE ' + runScore() + '  ·  Best ' + RECORDS.bestScore, W / 2, 272);
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = F(15, ''); ctx.fillStyle = '#7b241c';
+  ctx.fillText(gradeChase(), W / 2, 462);
+  ctx.fillStyle = '#3a2a18'; ctx.font = F(19, 'bold');
+  ctx.fillText('ENTER / R — instant rematch vs ' + opp.name, W / 2, 492);
+  ctx.textAlign = 'left';
+  drawParticles();
+}
+
+function drawPaused() {
+  ctx.fillStyle = 'rgba(36,27,18,0.55)';
+  ctx.fillRect(0, 0, W, H);
+  panel(W / 2 - 220, 180, 440, 180);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#3a2a18';
+  ctx.font = F(38, 'bold');
+  ctx.fillText('PAUSED', W / 2, 248);
+  ctx.font = F(17, '');
+  ctx.fillText('P / Esc — resume    ·    H — how to play', W / 2, 292);
+  ctx.fillText('M — mute    ·    1–5 — moves', W / 2, 322);
+  ctx.textAlign = 'left';
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  if (S.shake > 0.3) {
+    ctx.translate((Math.random() - 0.5) * S.shake, (Math.random() - 0.5) * S.shake);
+  }
+  if (S.zoom > 0) { /* subtle counter zoom pulse */
+    var zp = 1 + Math.sin(Math.PI * (1 - S.zoom / 420)) * 0.035;
+    ctx.translate(W / 2, H / 2); ctx.scale(zp, zp); ctx.translate(-W / 2, -H / 2);
+  }
+  drawBackground();
+  if (PORTRAIT && S.state !== 'duel') ctx.translate(0, 300);
+  if (S.state === 'title') drawTitle();
+  else if (S.state === 'howto') { drawParticles(); drawHowto(); }
+  else if (S.state === 'ladder') drawLadder();
+  else if (S.state === 'duel') drawDuel();
+  else if (S.state === 'between') drawBetween();
+  else if (S.state === 'champion') drawChampion();
+  else if (S.state === 'gameover') drawGameover();
+  ctx.restore();
+  if (S.transT > 0) { /* paper fade between screens */
+    ctx.fillStyle = 'rgba(247,241,222,' + (0.8 * S.transT / 300) + ')';
+    ctx.fillRect(0, 0, W, H);
+  }
+  if (S.paused) drawPaused();
+}
+
+/* ================================================================
+   INPUT + UI SYNC + MAIN LOOP
+   ================================================================ */
+function advance() {
+  SFX.resume();
+  if (S.state === 'title') { startTournament(); }
+  else if (S.state === 'howto') { S.state = S.returnTo || 'title'; }
+  else if (S.state === 'ladder') { startDuel(); }
+  else if (S.state === 'between') { S.tier++; S.state = 'ladder'; }
+  else if (S.state === 'champion') { startTournament(); }
+  else if (S.state === 'gameover') { S.playerHP = PLAYER_MAX_HP; startDuel(); } /* instant rematch */
+}
+
+window.addEventListener('keydown', function (e) {
+  var k = e.key;
+  SFX.resume();
+  if (k === 'm' || k === 'M') { SFX.toggleMute(); return; }
+  if (k === 'p' || k === 'P' || k === 'Escape') {
+    if (S.state === 'duel') S.paused = !S.paused;
+    return;
+  }
+  if (k === 'h' || k === 'H') {
+    if (S.state !== 'howto') { S.returnTo = S.state; S.state = 'howto'; }
+    else S.state = S.returnTo || 'title';
+    return;
+  }
+  if (S.paused) return;
+  if ((k === 't' || k === 'T') && S.state === 'title') { S.titleTear++; SFX.play('tear');
+    burst(W/2, 100, 30, ['#f7f1de','#efe3c2','#c0392b']); if (S.titleTear===5) SFX.play('milestone'); return; }
+  if ((k === 'd' || k === 'D') && (S.state === 'title' || S.state === 'champion')) { toggleDaily(); return; }
+  if ((k === 'f' || k === 'F') && S.state === 'duel') {
+    S.finisherChoice = S.finisherChoice==='tear' ? 'heal' : (S.finisherChoice==='heal' ? 'stun' : 'tear');
+    addLog('Finisher: ' + S.finisherChoice.toUpperCase()); SFX.play('click'); return; }
+  if (S.state === 'between' && ['1','2','3'].indexOf(k) >= 0) {
+    pickCharm(['feather','ink','silk'][Number(k)-1]); return; }
+  if (S.state === 'title' || S.state === 'champion') {
+    if (k === '1') { setStance('aggressive'); return; }
+    if (k === '2') { setStance('balanced'); return; }
+    if (k === '3') { setStance('defensive'); return; }
+    if (k === 'n' || k === 'N') { toggleNGPlus(); return; }
+  }
+  if (S.state === 'duel') {
+    if (S.qte && (k === ' ' || k === 'Enter')) { qteTap(); return; }
+    var idx = ['1', '2', '3', '4', '5'].indexOf(k);
+    if (idx >= 0) playerMove(idx);
+    return;
+  }
+  if (k === 'Enter' || k === ' ' || k === 'r' || k === 'R') advance();
+});
+
+canvas.addEventListener('click', function () {
+  SFX.resume();
+  if (S.paused) { S.paused = false; return; }
+  if (S.qte) { qteTap(); return; }
+  if (S.state !== 'duel') advance();
+});
+canvas.addEventListener('dblclick', function(){ if (S.state==='title'){ S.titleTear++; SFX.play('tear'); burst(W/2,100,30,['#f7f1de','#c0392b']); } });
+canvas.addEventListener('touchstart', function (e) {
+  SFX.resume();
+  if (S.qte) { qteTap(); if (e && e.preventDefault) e.preventDefault(); }
+}, { passive: false });
+moveBtns.forEach(function (btn, i) {
+  btn.addEventListener('click', function () {
+    SFX.resume();
+    if (S.qte) { qteTap(); return; }
+    playerMove(i);
+  });
+});
+actionBtn.addEventListener('click', function () { if (S.state !== 'duel') advance(); });
+soundBtn.addEventListener('click', function () { SFX.resume(); SFX.toggleMute(); });
+pauseBtn.addEventListener('click', function () { if (S.state === 'duel') S.paused = !S.paused; });
+if (shareBtn) shareBtn.addEventListener('click', function () { SFX.resume(); copyScore(); });
+var stanceBtns = ['aggressive', 'balanced', 'defensive'].map(function (nm, i) {
+  var b = document.getElementById('stance' + i);
+  if (b && b.addEventListener) b.addEventListener('click', function () { SFX.resume(); setStance(nm); syncUI(); });
+  return b;
+});
+var stanceBar = document.getElementById('stanceBar');
+
+var ACTION_LABEL = {
+  title: 'Enter the Tournament', howto: 'Back', ladder: 'Begin Duel',
+  duel: 'Duel in progress…', between: 'Next Duel',
+  champion: 'Fold a New Tournament', gameover: 'Retry This Duel'
+};
+function syncUI() {
+  var d = S.duel;
+  var canPlay = (S.state === 'duel' && (!S.busy || !!S.qte) && !S.paused && d && !d.over);
+  moveBtns.forEach(function (btn, i) {
+    btn.disabled = !canPlay || (MOVES[i] === 'refold' && d && d.prefolds <= 0);
+    var isHint = canPlay && d && d.tier === 0 && COUNTER[d.intentShown] === MOVES[i];
+    btn.className = isHint ? 'counterHint' : '';
+  });
+  actionBtn.disabled = (S.state === 'duel');
+  actionBtn.textContent = S.state === 'ladder'
+    ? 'Duel ' + OPPONENTS[S.tier].name + ' — Begin'
+    : ACTION_LABEL[S.state];
+  pauseBtn.textContent = S.paused ? 'Resume (P)' : 'Pause (P)';
+  if (shareBtn) shareBtn.disabled = !(S.state === 'champion' || S.state === 'gameover' || S.state === 'between');
+  if (stanceBar && stanceBar.style) stanceBar.style.display =
+    (S.state === 'title' || S.state === 'champion') ? 'flex' : 'none';
+  stanceBtns.forEach(function (b, i) {
+    if (b) b.className = (['aggressive', 'balanced', 'defensive'][i] === S.stance) ? 'sel' : '';
+  });
+  var foldLabel = unlocked() ? '4 · Double Fold<small>charge · mash +5</small>'
+    : '4 · Power Fold<small>charge · mash QTE</small>';
+  if (moveBtns[3] && moveBtns[3]._foldLabel !== foldLabel) {
+    moveBtns[3]._foldLabel = foldLabel; moveBtns[3].innerHTML = foldLabel;
+  }
+}
+
+var lastTs = 0;
+function loop(ts) {
+  requestAnimationFrame(loop);
+  if (typeof ts !== 'number') ts = lastTs + 16;
+  if (!lastTs) lastTs = ts;
+  var dt = ts - lastTs;
+  lastTs = ts;
+  if (dt < 0) dt = 0;
+  if (dt > 50) dt = 50;
+  if (S.state !== S.prevState) { S.prevState = S.state; S.transT = 300; SFX.play('whoosh'); }
+  if (!S.paused) {
+    S.time += dt;
+    S.telegraphT += dt;
+    if (S.taunt) { S.taunt.t += dt; if (S.taunt.t > S.taunt.dur) S.taunt = null; }
+    if (S.transT > 0) S.transT = Math.max(0, S.transT - dt);
+    /* title tear demo: periodic paper burst between the fighters */
+    if (S.state === 'title') {
+      S.titleDemoT += dt;
+      if (S.titleDemoT > 2400) {
+        S.titleDemoT = 0;
+        burst(W / 2, 300, 26, ['#f7f1de', '#efe3c2', '#c0392b']);
+        floater(W / 2, 238, 'TEAR!', '#c0392b', 34);
+      }
+    }
+    if ((S.state === 'champion' || S.state === 'between') && Math.random() < dt / 700) {
+      burst(140 + Math.random() * 680, 160 + Math.random() * 160, 22,
+        ['#c0392b', '#d9a441', '#f7f1de', '#3d7bd9']);
+    }
+    /* counter-window timer */
+    if (S.state === 'duel' && S.duel && !S.duel.over && !S.busy && !S.qte && !S.timedOut) {
+      S.timerLeft -= dt;
+      var secLeft = Math.ceil(S.timerLeft / 1000);
+      if (S.timerLeft <= 3000 && secLeft !== S.lastTickSec && secLeft > 0) {
+        S.lastTickSec = secLeft; SFX.play('tick');
+      }
+      if (S.timerLeft <= 0) {
+        S.timerLeft = 0; S.timedOut = true;
+        S.duel.combo = 0;
+        SFX.play('timeout');
+        banner('TOO SLOW!', '#7d3c98');
+        addLog('Too slow — counter bonus lost. Pick a move!');
+      }
+    }
+    /* Power Fold mash QTE countdown */
+    if (S.qte) {
+      S.qte.left -= dt;
+      if (S.qte.left <= 0) finishQTE();
+    }
+    if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 0.045);
+    if (S.zoom > 0) S.zoom = Math.max(0, S.zoom - dt);
+    /* event animation queue (hit-stop freezes it for impact) */
+    if (S.hitStop > 0) S.hitStop = Math.max(0, S.hitStop - dt);
+    else if (S.anims.length > 0) {
+      var cur = S.anims[0];
+      if (!cur.started) { cur.started = true; onEventStart(cur.ev); }
+      cur.t += dt;
+      if (cur.t >= cur.dur) {
+        S.anims.shift();
+        if (S.anims.length === 0 && S.state === 'duel') afterAnims();
+      }
+    }
+    /* animated HP bars ease toward real HP */
+    if (S.duel) {
+      S.hpShown.p += (S.duel.php - S.hpShown.p) * Math.min(1, dt / 160);
+      S.hpShown.r += (S.duel.rhp - S.hpShown.r) * Math.min(1, dt / 160);
+    }
+    updateParticles(dt);
+  }
+  draw();
+  syncUI();
+}
+requestAnimationFrame(loop);
+draw();
+syncUI();
+
+/* Test/debug handle (harmless in production, used by the QA harness
+   and the balance simulation — same CORE the UI plays). */
+window.PAPER_CUT = {
+  S: S, SFX: SFX, OPPONENTS: OPPONENTS, MOVES: MOVES, COUNTER: COUNTER,
+  startTournament: startTournament, startDuel: startDuel, playerMove: playerMove,
+  advance: advance, RECORDS: RECORDS, runScore: runScore, runGrade: runGrade, copyScore: copyScore, scoreText: scoreText,
+  TIMER_MS: TIMER_MS, qteTap: qteTap, STANCES: STANCES, ARENAS: ARENAS,
+  setStance: setStance, toggleNGPlus: toggleNGPlus, unlocked: unlocked,
+  gradeChase: gradeChase, CHARMS: CHARMS, WEAKNESS: WEAKNESS, KO_LINES: KO_LINES, pickCharm: pickCharm,
+  toggleDaily: toggleDaily, todaySeed: todaySeed, mulberry32: mulberry32, gainMastery: gainMastery, isPortrait: function () { return PORTRAIT; },
+  detectPortrait: detectPortrait,
+  CORE: { newDuel: newDuel, chooseIntent: chooseIntent, resolveRound: resolveRound }
+};
+</script>
+<!-- Pi layer (separate files; game code above is an unmodified copy) -->
+<div id="pi-arena-panel" aria-label="PAPER CUT Arena Pi panel"></div>
+<script src="pi-config.js"></script>
+<script src="pi.js"></script>
+</body>
+</html>
